@@ -94,11 +94,46 @@ context.contentResolver.insert(uri, values)
 
 ```bash
 # Compile debug APK
-gradle :app:assembleDebug
+./gradlew :app:assembleDebug
 
 # Run JVM unit tests (TilePackingEngine, Folder logic, Jump List, Fuzzy Search, Scheduler)
-gradle :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest
 ```
+
+---
+
+## Automated GitHub Releases
+
+Two GitHub Actions workflows are included under `.github/workflows/`:
+
+- **`ci.yml` (`Android CI`)** — runs JVM unit tests and builds a Debug APK artifact on every push or pull request to `main`/`master`.
+- **`release.yml` (`GitHub Release`)** — runs tests, builds release artifacts with SHA-256 checksums, and publishes them to **GitHub Releases**.
+
+### Triggering a Release
+- **Tag push:** Push a version tag starting with `v`:
+  ```bash
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+- **Manual run:** Open **Actions → GitHub Release → Run workflow** in GitHub (leave `tag_name` empty to use `v<versionName>` from `app/build.gradle.kts`).
+
+### Signing Secrets (for Signed Release APK & AAB)
+In your GitHub repository, open **Settings → Secrets and variables → Actions** and add:
+
+| Secret | Value |
+| --- | --- |
+| `KEYSTORE_BASE64` | Base64-encoded contents of your `.jks` upload keystore |
+| `STORE_PASSWORD` | Keystore password |
+| `KEY_PASSWORD` | Key password for alias `upload` |
+
+> **Note:** `app/build.gradle.kts` expects `keyAlias = "upload"`. To generate a compatible keystore:
+> ```bash
+> keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
+>   -keyalg RSA -keysize 2048 -validity 10000
+> base64 -w 0 my-upload-key.jks
+> ```
+> If these secrets are not configured yet, the workflow still succeeds and publishes an installable `-debug.apk` **pre-release** with a reminder until you add them.
 
 ### Double-Tap Lock Trade-Off Note
 MetroStart uses `AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN` (Android 9+, `canRetrieveWindowContent="false"`) instead of `DevicePolicyManager.lockNow()`, because `DevicePolicyManager` forces PIN/password entry on unlock and disables fingerprint/Face Unlock on modern Android versions.
+

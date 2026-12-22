@@ -14,6 +14,7 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
 import com.example.domain.model.WindowsAccentPalette
+import com.example.ui.components.findAppLabelMatchIndices
 import com.example.ui.components.resolveEffectiveLiveTileAnimation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -304,5 +305,23 @@ class MetroLauncherEnginesTest {
             LiveTileAnimationType.STATIC,
             resolveEffectiveLiveTileAnimation(folderTile, null, LiveTileEffectMode.PULSE)
         )
+    }
+
+    @Test
+    fun `findAppLabelMatchIndices highlights substring fuzzy and Persian variants safely`() {
+        // Contiguous word match inside "Play Store"
+        assertEquals(setOf(5, 6, 7, 8, 9), findAppLabelMatchIndices("Play Store", "store"))
+
+        // Fuzzy subsequence match inside "WhatsApp"
+        assertEquals(setOf(0, 5, 6, 7), findAppLabelMatchIndices("WhatsApp", "wapp"))
+
+        // Arabic variants match Persian label without out-of-bounds indices
+        val persianMatch = findAppLabelMatchIndices("دیجی‌کالا", "ديجي")
+        assertTrue(persianMatch.isNotEmpty())
+        assertTrue(persianMatch.all { it in "دیجی‌کالا".indices })
+
+        // Empty query and non-matching query return empty set
+        assertTrue(findAppLabelMatchIndices("Camera", "").isEmpty())
+        assertTrue(findAppLabelMatchIndices("Camera", "xyz").isEmpty())
     }
 }

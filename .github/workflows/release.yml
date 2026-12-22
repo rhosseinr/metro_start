@@ -1,0 +1,213 @@
+name: GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.1). Leave empty to use v<versionName> from app/build.gradle.kts'
+        required: false
+        type: string
+        default: ''
+      prerelease:
+        description: 'Mark this release as a pre-release'
+        required: false
+        type: boolean
+        default: false
+      run_tests:
+        description: 'Run JVM unit tests before building release artifacts'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
+
+          if [ -z "${VERSION_NAME}" ]; then
+            echo "::error::Could not determine versionName from app/build.gradle.kts"
+            exit 1
+          fi
+
+          if [ "${REF_TYPE}" = "tag" ]; then
+            RELEASE_TAG="${REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            RELEASE_TAG="${INPUT_TAG}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          # Validate tag contains only safe characters (no spaces, path traversal, or shell metacharacters)
+          if ! [[ "${RELEASE_TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'. Use only letters, numbers, '.', '_', and '-'."
+            exit 1
+          fi
+
+          if [[ "${RELEASE_TAG}" == *"-"* ]]; then
+            IS_PRERELEASE="true"
+          elif [ "${INPUT_PRERELEASE}" = "true" ]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${VERSION_CODE:-1}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "Release target: ${RELEASE_TAG} (versionName=${VERSION_NAME}, versionCode=${VERSION_CODE:-1}, prerelease=${IS_PRERELEASE})"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Restore debug keystore for tests and debug fallback
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
+          fi
+
+      - name: Run unit tests
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_tests != 'false' }}
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Check release signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "${KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/my-upload-key.jks"
+            echo "signed=true" >> "${GITHUB_OUTPUT}"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/my-upload-key.jks" >> "${GITHUB_ENV}"
+            echo "Release signing keystore restored (expects keyAlias='upload')."
+          else
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::Release signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not fully configured. Falling back to a debug-signed APK pre-release."
+          fi
+
+      - name: Build signed Release APK & AAB
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/MetroStart-${RELEASE_TAG}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "dist/MetroStart-${RELEASE_TAG}.aab"
+          (cd dist && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Build fallback Debug APK (unsigned release secrets)
+        if: steps.signing.outputs.signed != 'true'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --stacktrace
+
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/MetroStart-${RELEASE_TAG}-debug.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Remove decoded signing keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks"
+
+      - name: Prepare release body notes
+        id: notes
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## MetroStart ${RELEASE_TAG}"
+            echo ""
+            echo "- **Version Name:** \`${VERSION_NAME}\`"
+            echo "- **Version Code:** \`${VERSION_CODE}\`"
+            if [ "${IS_SIGNED}" = "true" ]; then
+              echo "- **Build Type:** Signed Release (R8 minified APK + AAB)"
+              echo ""
+              echo "### Assets"
+              echo "- \`MetroStart-${RELEASE_TAG}.apk\` — direct Android installation"
+              echo "- \`MetroStart-${RELEASE_TAG}.aab\` — Google Play upload bundle"
+              echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksums"
+            else
+              echo "- **Build Type:** Debug-signed fallback APK"
+              echo ""
+              echo "> **Note:** Configure the repository secrets \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` (using key alias \`upload\`) to publish R8-minified signed Release APK and AAB artifacts."
+              echo ""
+              echo "### Assets"
+              echo "- \`MetroStart-${RELEASE_TAG}-debug.apk\` — installable debug build"
+              echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksums"
+            fi
+            echo ""
+            echo "---"
+          } > "${RUNNER_TEMP}/release-body.md"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: MetroStart ${{ steps.meta.outputs.tag }}
+          body_path: ${{ runner.temp }}/release-body.md
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' || steps.signing.outputs.signed != 'true' }}
+          files: dist/*

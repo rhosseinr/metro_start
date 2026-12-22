@@ -31,13 +31,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,14 +52,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,17 +69,19 @@ import com.example.domain.engine.GroupedAppList
 import com.example.domain.engine.JumpListKey
 import com.example.domain.model.AppEntry
 import com.example.domain.model.LauncherSettings
+import com.example.ui.components.AppListQuickSearchBar
+import com.example.ui.components.buildHighlightedAppLabel
 import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
 import kotlinx.coroutines.launch
 
 /**
  * Windows 10 Mobile All Apps screen:
+ * - Top quick search bar with live fuzzy/prefix filtering, match highlighting & Jump List button
  * - Optional "Recently added" section at top
  * - Alphabetical list with crisp accent-bordered square letter headers (Latin, Persian/Arabic, Cyrillic)
- * - Full-screen Jump List grid on tapping any letter header
+ * - Full-screen Jump List grid on tapping "#A" or any letter header
  * - Long-press app row context menu ("Pin to Start", "App info", "Uninstall")
- * - Bottom Windows 10 Mobile Search bar with live fuzzy/prefix filtering
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -101,15 +102,24 @@ fun AllAppsScreen(
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     var showJumpList by remember { mutableStateOf(false) }
     var contextMenuApp by remember { mutableStateOf<AppEntry?>(null) }
     val accent = Color(settings.accentColorHex)
+
+    // Always snap back to top when filtering so best matches appear directly under the search bar
+    LaunchedEffect(searchQuery) {
+        listState.scrollToItem(0)
+    }
 
     BackHandler(enabled = contextMenuApp != null || showJumpList || searchQuery.isNotEmpty()) {
         when {
             contextMenuApp != null -> contextMenuApp = null
             showJumpList -> showJumpList = false
-            searchQuery.isNotEmpty() -> onSearchQueryChange("")
+            searchQuery.isNotEmpty() -> {
+                onSearchQueryChange("")
+                focusManager.clearFocus()
+            }
         }
     }
 
@@ -146,14 +156,15 @@ fun AllAppsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onBackToStart,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("all_apps_back_button")
+                    onClick = {
+                        focusManager.clearFocus()
+                        onBackToStart()
+                    },
+                    modifier = Modifier.testTag("all_apps_back_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -169,6 +180,31 @@ fun AllAppsScreen(
                 )
             }
 
+            // Top Windows 10 Mobile Quick Search Bar + Jump List shortcut
+            AppListQuickSearchBar(
+                query = searchQuery,
+                matchCount = if (searchQuery.isNotBlank()) filteredApps.size else 0,
+                accent = accent,
+                onQueryChange = onSearchQueryChange,
+                onSubmitSearch = {
+                    focusManager.clearFocus()
+                    if (searchQuery.isNotBlank() && filteredApps.isNotEmpty()) {
+                        onAppClick(filteredApps.first())
+                    }
+                },
+                onClear = {
+                    onSearchQueryChange("")
+                    focusManager.clearFocus()
+                },
+                onOpenJumpList = {
+                    focusManager.clearFocus()
+                    showJumpList = true
+                }
+            )
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+
             // Main app list (either ranked search results or alphabetical grouped list)
             LazyColumn(
                 state = listState,
@@ -179,15 +215,58 @@ fun AllAppsScreen(
                     .testTag("all_apps_list"),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                item(key = "top_pad") { Spacer(Modifier.height(4.dp)) }
+
                 if (searchQuery.isNotBlank()) {
                     if (filteredApps.isEmpty()) {
                         item(key = "no_results") {
-                            Text(
-                                text = "No apps match \"$searchQuery\"",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 15.sp,
-                                modifier = Modifier.padding(vertical = 24.dp)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 40.dp, horizontal = 16.dp)
+                                    .testTag("all_apps_empty_search"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = accent.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.search_no_results, searchQuery),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = stringResource(R.string.search_empty_hint),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .border(1.5.dp, accent, RectangleShape)
+                                        .clickable {
+                                            onSearchQueryChange("")
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                                        .testTag("all_apps_empty_clear_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.clear_search),
+                                        color = accent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     } else {
                         items(filteredApps, key = { "search_${it.componentKey}" }) { app ->
@@ -196,7 +275,11 @@ fun AllAppsScreen(
                                 accent = accent,
                                 monochrome = settings.monochromeIcons,
                                 iconCache = iconCache,
-                                onClick = { onAppClick(app) },
+                                highlightQuery = searchQuery,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onAppClick(app)
+                                },
                                 onLongClick = { contextMenuApp = app }
                             )
                         }
@@ -267,59 +350,6 @@ fun AllAppsScreen(
                 }
 
                 item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
-            }
-
-            // Bottom Windows 10 Mobile Search Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.search_apps_hint),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 15.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp
-                        ),
-                        cursorBrush = SolidColor(accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("all_apps_search_input")
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
             }
         }
 
@@ -422,6 +452,7 @@ private fun AppListRow(
     accent: Color,
     monochrome: Boolean,
     iconCache: TileIconCache,
+    highlightQuery: String = "",
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -434,6 +465,10 @@ private fun AppListRow(
         if (bitmap == null) {
             bitmap = iconCache.getOrLoadIcon(app.packageName, app.className, monochrome, 84)
         }
+    }
+
+    val displayedLabel = remember(app.label, highlightQuery, accent) {
+        buildHighlightedAppLabel(app.label, highlightQuery, accent)
     }
 
     Row(
@@ -477,7 +512,7 @@ private fun AppListRow(
         Spacer(Modifier.width(14.dp))
 
         Text(
-            text = app.label,
+            text = displayedLabel,
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 16.sp,
             fontWeight = FontWeight.Normal,

@@ -34,4 +34,13 @@
     <string name="accent_color_custom">Custom color</string>
     <string name="accent_color_preview_label">START &amp; ACCENT PREVIEW</string>
     <string name="accent_color_selected_desc">Selected</string>
+    <string name="jump_list_open">Open alphabetical jump list</string>
+    <string name="clear_search">Clear search</string>
+    <string name="search_no_results">No apps match \"%1$s\"</string>
+    <string name="search_empty_hint">Try a shorter name or clear the filter to browse A–Z.</string>
+    <string name="search_press_enter_hint">Enter to open top match</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$d app found</item>
+        <item quantity="other">%1$d apps found</item>
+    </plurals>
 </resources>
