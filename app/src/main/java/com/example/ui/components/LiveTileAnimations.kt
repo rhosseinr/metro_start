@@ -82,6 +82,14 @@ fun resolveEffectiveLiveTileAnimation(
             else -> LiveTileAnimationType.PEEK_CAROUSEL
         }
     }
+    if (tile.tileType == TileType.CONTACT) {
+        return when (effectMode) {
+            LiveTileEffectMode.FLIP_3D -> LiveTileAnimationType.FLIP_3D
+            LiveTileEffectMode.PULSE -> LiveTileAnimationType.PULSE
+            LiveTileEffectMode.SLIDE_PEEK -> LiveTileAnimationType.SLIDE_UP
+            LiveTileEffectMode.WINDOWS_MIXED -> LiveTileAnimationType.SLIDE_UP
+        }
+    }
     val hasRichBackFace = payload != null && (
         tile.tileType == TileType.CLOCK ||
             tile.tileType == TileType.CALENDAR ||
@@ -132,7 +140,8 @@ fun rememberLiveTileMotionState(
     payload: LiveTilePayload?,
     tilePhase: Int,
     settings: LauncherSettings,
-    isEditMode: Boolean
+    isEditMode: Boolean,
+    hasContacts: Boolean = false
 ): LiveTileMotionState {
     val canAnimate = tile.liveTileEnabled &&
         settings.liveTilesEnabled &&
@@ -149,14 +158,14 @@ fun rememberLiveTileMotionState(
         }
     }
 
-    val hasRichBackFace = payload != null && (
+    val hasRichBackFace = (tile.tileType == TileType.CONTACT && hasContacts) || (payload != null && (
         tile.tileType == TileType.CLOCK ||
             tile.tileType == TileType.CALENDAR ||
             tile.tileType == TileType.WEATHER ||
             tile.tileType == TileType.PHOTOS ||
             payload.title.isNotBlank() ||
             payload.body.isNotBlank()
-        )
+        ))
 
     // 1. True 3D X-axis hinge flip angle on the whole tile surface
     val targetFlipAngle = when {

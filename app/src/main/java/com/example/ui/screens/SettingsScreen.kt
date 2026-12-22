@@ -87,7 +87,11 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     tiles: List<TileItem> = emptyList(),
     onCustomizeTile: (String) -> Unit = {},
-    onResetAllTileColors: () -> Unit = {}
+    onResetAllTileColors: () -> Unit = {},
+    hasContactsPermission: Boolean = false,
+    contactsCount: Int = 0,
+    onContactsPermissionUpdated: () -> Unit = {},
+    onOpenContactsApp: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -162,6 +166,10 @@ fun SettingsScreen(
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* LiveTileRepository queries CalendarContract automatically once granted */ }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { onContactsPermissionUpdated() }
 
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
 
@@ -331,7 +339,13 @@ fun SettingsScreen(
                                     )
                                 },
                                 onCustomizeTile = onCustomizeTile,
-                                onResetAllTileColors = onResetAllTileColors
+                                onResetAllTileColors = onResetAllTileColors,
+                                onRequestContactsPermission = {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                },
+                                hasContactsPermission = hasContactsPermission,
+                                contactsCount = contactsCount,
+                                onOpenContactsApp = onOpenContactsApp
                             )
                             Spacer(Modifier.height(28.dp))
                         }

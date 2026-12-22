@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Smartphone
@@ -37,12 +38,12 @@ enum class SettingsCategory(
     ),
     PERSONALIZATION(
         title = "Personalization",
-        subtitle = "Start, background, colors, tiles",
+        subtitle = "Start, glass mode, background, colors, tiles",
         icon = Icons.Outlined.Palette
     ),
     LIVE_TILES(
         title = "Live Tiles",
-        subtitle = "Animation speed, weather, photos",
+        subtitle = "Animation speed, weather, photos, people",
         icon = Icons.Outlined.Dashboard
     ),
     APPS(
@@ -114,9 +115,9 @@ enum class SettingsSubcategory(
     START_LAYOUT(
         category = SettingsCategory.PERSONALIZATION,
         title = "Start",
-        description = "More tiles, Android wallpaper, tiles-only or full background, transparency",
+        description = "More tiles, glass mode, wallpaper, transparency, monochrome icons",
         icon = Icons.Outlined.GridView,
-        searchKeywords = listOf("columns", "more tiles", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
+        searchKeywords = listOf("columns", "more tiles", "glass", "frosted", "acrylic", "liquid", "blur", "شیشه", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
     ),
     COLORS_THEME(
         category = SettingsCategory.PERSONALIZATION,
@@ -147,6 +148,13 @@ enum class SettingsSubcategory(
         description = "Pick photos for the Photos Live Tile slideshow",
         icon = Icons.Outlined.PhotoLibrary,
         searchKeywords = listOf("photos", "gallery", "slideshow", "images", "picker")
+    ),
+    PEOPLE_TILE(
+        category = SettingsCategory.LIVE_TILES,
+        title = "People tile",
+        description = "Show your contacts as live avatars on the People tile",
+        icon = Icons.Outlined.People,
+        searchKeywords = listOf("people", "contacts", "مخاطب", "avatars", "friends", "phonebook")
     ),
 
     // Apps & Shortcuts

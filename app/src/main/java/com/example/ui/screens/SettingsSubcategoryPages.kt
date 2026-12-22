@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,9 +36,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +58,9 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
 import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
+import com.example.ui.components.MetroGlassPaneOverlay
+import com.example.ui.components.MetroGlassStyle
+import com.example.ui.components.metroGlassBorder
 import java.util.Locale
 
 private data class WeatherCityPreset(val name: String, val lat: Double, val lon: Double)
@@ -85,7 +96,11 @@ fun SettingsSubcategoryContent(
     tiles: List<TileItem> = emptyList(),
     onOpenColorsSubcategory: () -> Unit = {},
     onCustomizeTile: (String) -> Unit = {},
-    onResetAllTileColors: () -> Unit = {}
+    onResetAllTileColors: () -> Unit = {},
+    onRequestContactsPermission: () -> Unit = {},
+    hasContactsPermission: Boolean = false,
+    contactsCount: Int = 0,
+    onOpenContactsApp: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -230,6 +245,46 @@ fun SettingsSubcategoryContent(
                         }
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                MetroToggleRow(
+                    title = stringResource(R.string.glass_mode_title),
+                    subtitle = stringResource(R.string.glass_mode_subtitle),
+                    checked = settings.glassModeEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { current ->
+                            current.copy(
+                                glassModeEnabled = enabled,
+                                transparentTiles = if (enabled) true else current.transparentTiles,
+                                tileOpacity = if (enabled && current.tileOpacity > 0.85f) 0.70f else current.tileOpacity
+                            )
+                        }
+                    },
+                    testTag = "setting_glass_mode"
+                )
+
+                if (settings.glassModeEnabled) {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.glass_mode_intensity, (settings.glassIntensity * 100).toInt()),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                        Slider(
+                            value = settings.glassIntensity,
+                            onValueChange = { v -> onUpdateSettings { it.copy(glassIntensity = v) } },
+                            valueRange = 0.2f..1.0f,
+                            modifier = Modifier.testTag("setting_glass_intensity")
+                        )
+                    }
+                }
+
+                // Live Glass / Tile preview card
+                GlassTilePreviewStrip(
+                    settings = settings,
+                    accent = accent
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
@@ -504,6 +559,13 @@ fun SettingsSubcategoryContent(
                         lineHeight = 18.sp
                     )
                 }
+
+                MetroFlatButton(
+                    label = stringResource(R.string.open_android_system_settings),
+                    accent = accent,
+                    onClick = { openSystemIntent(context, Intent(Settings.ACTION_SETTINGS)) },
+                    testTag = "setting_open_android_system_settings"
+                )
             }
 
             SettingsSubcategory.LIVE_TILE_BEHAVIOR -> {
@@ -655,6 +717,46 @@ fun SettingsSubcategoryContent(
                 }
             }
 
+            SettingsSubcategory.PEOPLE_TILE -> {
+                Text(
+                    text = stringResource(R.string.people_tile_title),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.people_tile_description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                if (hasContactsPermission) {
+                    Text(
+                        text = if (contactsCount > 0) {
+                            stringResource(R.string.people_tile_granted_count, contactsCount)
+                        } else {
+                            stringResource(R.string.people_tile_granted_empty)
+                        },
+                        color = accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    MetroFlatButton(
+                        label = stringResource(R.string.people_tile_grant_button),
+                        accent = accent,
+                        onClick = onRequestContactsPermission,
+                        testTag = "setting_grant_contacts_permission"
+                    )
+                }
+                MetroFlatButton(
+                    label = stringResource(R.string.people_tile_open_contacts_button),
+                    accent = accent,
+                    onClick = onOpenContactsApp,
+                    testTag = "setting_open_contacts_app"
+                )
+            }
+
             SettingsSubcategory.APPS_LIST_OPTIONS -> {
                 MetroToggleRow(
                     title = "Show 'Recently added' apps",
@@ -776,6 +878,12 @@ fun SettingsSubcategoryContent(
                     label = "Calendar Access (Next-Event Calendar Live Tile)",
                     accent = accent,
                     onClick = onRequestCalendarPermission
+                )
+                MetroFlatButton(
+                    label = stringResource(R.string.permission_contacts_label),
+                    accent = accent,
+                    onClick = onRequestContactsPermission,
+                    testTag = "setting_permission_contacts"
                 )
                 MetroFlatButton(
                     label = "Accessibility Service (Double-Tap to Lock Screen)",
@@ -908,6 +1016,107 @@ internal fun MetroFlatButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun GlassTilePreviewStrip(
+    settings: LauncherSettings,
+    accent: Color
+) {
+    val isGlass = settings.glassModeEnabled && !settings.performanceMode
+    val previewAlpha = when {
+        settings.performanceMode -> 1f
+        isGlass -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground = true)
+        settings.transparentTiles -> settings.tileOpacity
+        else -> 1f
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.glass_mode_preview_label),
+            color = accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clipToBounds()
+                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                .testTag("glass_mode_preview")
+        ) {
+            val previewRes = when (settings.wallpaperMode) {
+                WallpaperMode.BUILTIN_AURORA -> R.drawable.img_wallpaper_aurora
+                WallpaperMode.BUILTIN_SUNSET -> R.drawable.img_wallpaper_sunset
+                else -> R.drawable.img_wallpaper_hero
+            }
+            Image(
+                painter = painterResource(id = previewRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.16f))
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Icons.Default.People to "People",
+                    Icons.Default.CameraAlt to "Camera",
+                    Icons.Default.Settings to "Settings"
+                ).forEach { (icon, label) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(72.dp)
+                            .background(accent.copy(alpha = previewAlpha), RectangleShape)
+                            .then(
+                                if (isGlass) {
+                                    Modifier.metroGlassBorder(intensity = settings.glassIntensity, width = 1.dp)
+                                } else {
+                                    Modifier.border(
+                                        1.dp,
+                                        if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                        RectangleShape
+                                    )
+                                }
+                            )
+                            .clipToBounds()
+                    ) {
+                        if (isGlass) {
+                            MetroGlassPaneOverlay(intensity = settings.glassIntensity)
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(24.dp)
+                        )
+                        Text(
+                            text = label,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 6.dp, bottom = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

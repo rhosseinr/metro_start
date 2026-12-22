@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.icon.TileIconCache
 import com.example.data.preferences.LauncherSettingsStore
+import com.example.data.repository.ContactsRepository
+import com.example.data.repository.DefaultAppCategory
 import com.example.data.repository.InstalledAppsRepository
 import com.example.data.repository.LiveTileRepository
 import com.example.data.repository.StartLayoutRepository
@@ -13,6 +15,7 @@ import com.example.domain.engine.FuzzyAppSearchEngine
 import com.example.domain.engine.GroupedAppList
 import com.example.domain.engine.LiveTileScheduler
 import com.example.domain.model.AppEntry
+import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
@@ -68,7 +71,9 @@ data class LauncherUiState(
     val isLaunchingApp: Boolean = false,
     val turnstileReturnToken: Int = 0,
     val statusBannerMessage: String? = null,
-    val backupJsonDialogContent: String? = null
+    val backupJsonDialogContent: String? = null,
+    val contacts: List<ContactPreviewItem> = emptyList(),
+    val hasContactsPermission: Boolean = false
 )
 
 private data class LocalInteractionState(
@@ -89,6 +94,7 @@ private data class LocalInteractionState(
 class LauncherViewModel @Inject constructor(
     private val startLayoutRepository: StartLayoutRepository,
     private val installedAppsRepository: InstalledAppsRepository,
+    private val contactsRepository: ContactsRepository,
     private val liveTileRepository: LiveTileRepository,
     private val settingsStore: LauncherSettingsStore,
     private val liveTileScheduler: LiveTileScheduler,
@@ -112,9 +118,11 @@ class LauncherViewModel @Inject constructor(
     private val notifFlow = combine(
         NotificationBridge.notificationGroups,
         NotificationBridge.isConnected,
-        quickActionsController.torchEnabled
-    ) { groups, connected, _ ->
-        NotifBundle(groups, connected)
+        quickActionsController.torchEnabled,
+        contactsRepository.contacts,
+        contactsRepository.hasPermission
+    ) { groups, connected, _, contacts, hasContactsPermission ->
+        NotifBundle(groups, connected, contacts, hasContactsPermission)
     }
 
     val uiState: StateFlow<LauncherUiState> = combine(
@@ -167,7 +175,9 @@ class LauncherViewModel @Inject constructor(
             isLaunchingApp = local.isLaunchingApp,
             turnstileReturnToken = local.turnstileReturnToken,
             statusBannerMessage = local.statusBannerMessage,
-            backupJsonDialogContent = local.backupJsonDialogContent
+            backupJsonDialogContent = local.backupJsonDialogContent,
+            contacts = notif.contacts,
+            hasContactsPermission = notif.hasContactsPermission
         )
     }.stateIn(
         scope = viewModelScope,
@@ -178,11 +188,21 @@ class LauncherViewModel @Inject constructor(
     init {
         liveTileScheduler.start(viewModelScope)
 
-        // Seed default Windows 10 Mobile layout as soon as installed apps scan finishes
+        // Wait for real installed app scan before seeding default Windows 10 Mobile layout
         viewModelScope.launch {
-            val apps = installedAppsRepository.apps.first { it.isNotEmpty() || true }
+            installedAppsRepository.isInitialScanComplete.first { it }
+            val apps = installedAppsRepository.apps.value
             startLayoutRepository.ensureDefaultLayoutSeeded(apps)
             liveTileRepository.refreshWeatherNow()
+        }
+
+        // Re-link any still-unbound default tiles whenever installed apps change
+        viewModelScope.launch {
+            installedAppsRepository.apps.collect { apps ->
+                if (apps.isNotEmpty() && installedAppsRepository.isInitialScanComplete.value) {
+                    startLayoutRepository.relinkUnboundDefaultTiles(apps)
+                }
+            }
         }
 
         // Sync scheduler configuration with persisted settings
@@ -202,12 +222,23 @@ class LauncherViewModel @Inject constructor(
         liveTileScheduler.updateVisibility(true)
         liveTileScheduler.updateScreenState(true)
         liveTileScheduler.updatePowerSaveMode(isPowerSave)
+        contactsRepository.refresh()
         localState.update {
             it.copy(
                 isLaunchingApp = false,
                 turnstileReturnToken = it.turnstileReturnToken + 1,
                 quickActionRefreshTick = it.quickActionRefreshTick + 1
             )
+        }
+    }
+
+    fun onContactsPermissionUpdated() {
+        contactsRepository.refresh()
+    }
+
+    fun openContactsApp() {
+        if (!installedAppsRepository.launchCategoryFallback(DefaultAppCategory.CONTACTS)) {
+            showBanner("Could not find a Contacts app")
         }
     }
 
@@ -276,6 +307,13 @@ class LauncherViewModel @Inject constructor(
             toggleFolderExpanded(tile.id)
             return
         }
+
+        // Default Settings tile opens MetroStart's own Settings screen
+        if (tile.id == "default_settings" || tile.packageName == "builtin.settings") {
+            openOverlay(ActiveOverlay.SETTINGS)
+            return
+        }
+
         when (tile.tileType) {
             TileType.WEBSITE -> {
                 tile.uri?.let { installedAppsRepository.openWebsite(it) }
@@ -292,15 +330,19 @@ class LauncherViewModel @Inject constructor(
                 }
             }
             else -> {
-                if (tile.packageName.startsWith("builtin.")) {
+                val category = DefaultAppCategory.fromPackageOrType(tile.id, tile.packageName)
+                if (tile.packageName.isBlank() || tile.packageName.startsWith("builtin.")) {
+                    if (category != null && installedAppsRepository.launchCategoryFallback(category)) {
+                        return
+                    }
                     if (tile.tileType == TileType.PHOTOS) {
                         openOverlay(ActiveOverlay.SETTINGS)
                     } else {
-                        showBanner("Tap All Apps to install or pin ${tile.label}")
+                        showBanner("Could not find an app for ${tile.label}")
                     }
                     return
                 }
-                launchWithTurnstile(tile.packageName, tile.className)
+                launchWithTurnstile(tile.packageName, tile.className, fallbackCategory = category)
             }
         }
     }
@@ -309,16 +351,24 @@ class LauncherViewModel @Inject constructor(
         launchWithTurnstile(app.packageName, app.className)
     }
 
-    private fun launchWithTurnstile(packageName: String, className: String) {
+    private fun launchWithTurnstile(
+        packageName: String,
+        className: String,
+        fallbackCategory: DefaultAppCategory? = null
+    ) {
         val perfMode = uiState.value.settings.performanceMode
         if (perfMode) {
-            installedAppsRepository.launchApp(packageName, className)
+            val launched = installedAppsRepository.launchApp(packageName, className)
+            if (!launched && fallbackCategory != null) {
+                installedAppsRepository.launchCategoryFallback(fallbackCategory)
+            }
             return
         }
         viewModelScope.launch {
             localState.update { it.copy(isLaunchingApp = true) }
             delay(175L)
             val launched = installedAppsRepository.launchApp(packageName, className)
+                || (fallbackCategory != null && installedAppsRepository.launchCategoryFallback(fallbackCategory))
             if (!launched) {
                 localState.update { it.copy(isLaunchingApp = false) }
                 showBanner("Could not launch app")
@@ -569,6 +619,8 @@ class LauncherViewModel @Inject constructor(
 
     private data class NotifBundle(
         val groups: List<NotificationGroup>,
-        val connected: Boolean
+        val connected: Boolean,
+        val contacts: List<ContactPreviewItem>,
+        val hasContactsPermission: Boolean
     )
 }

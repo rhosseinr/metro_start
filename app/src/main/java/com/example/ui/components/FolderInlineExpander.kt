@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.icon.TileIconCache
+import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.TileItem
@@ -110,7 +111,8 @@ fun FolderInlineExpander(
     onCustomizeFolder: (String) -> Unit,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
-    onHeightChanged: (Int) -> Unit = {}
+    onHeightChanged: (Int) -> Unit = {},
+    contacts: List<ContactPreviewItem> = emptyList()
 ) {
     AnimatedVisibility(
         visible = folder != null,
@@ -167,12 +169,31 @@ fun FolderInlineExpander(
 
             val previewCount = folder.folderPreviewStyle.maxPreviewItems.coerceAtMost(children.size)
 
+            val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { size -> onHeightChanged(size.height) }
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f), RectangleShape)
-                    .border(1.dp, accent.copy(alpha = 0.78f), RectangleShape)
+                    .then(
+                        if (isGlassMode) {
+                            Modifier
+                                .background(
+                                    MetroGlassStyle.glassSheetBackground(
+                                        baseColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        intensity = settings.glassIntensity
+                                    ),
+                                    RectangleShape
+                                )
+                                .metroGlassBorder(
+                                    intensity = settings.glassIntensity,
+                                    width = 1.dp
+                                )
+                        } else {
+                            Modifier
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f), RectangleShape)
+                                .border(1.dp, accent.copy(alpha = 0.78f), RectangleShape)
+                        }
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("folder_inline_expander_${folder.id}")
             ) {
@@ -503,7 +524,8 @@ fun FolderInlineExpander(
                                         onUnpin = { onUnpinChild(child.id) },
                                         onRequestResize = {},
                                         onCustomize = { onCustomizeChild(child.id) },
-                                        modifier = Modifier.size(cellDp)
+                                        modifier = Modifier.size(cellDp),
+                                        contacts = contacts
                                     )
 
                                     // Position badge in reorder mode (highlights slots included in preview)

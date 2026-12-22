@@ -83,6 +83,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.data.icon.TileIconCache
 import com.example.domain.model.BackgroundDisplayMode
+import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileAnimationType
 import com.example.domain.model.LiveTilePayload
@@ -117,7 +118,8 @@ fun MetroTileView(
     onUnpin: () -> Unit,
     onRequestResize: () -> Unit,
     onCustomize: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contacts: List<ContactPreviewItem> = emptyList()
 ) {
     val density = LocalDensity.current.density
     var pressTiltX by remember { mutableFloatStateOf(0f) }
@@ -165,8 +167,10 @@ fun MetroTileView(
         settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
 
     val baseColor = Color(tile.customColorHex ?: settings.accentColorHex)
+    val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
     val effectiveAlpha = when {
         settings.performanceMode -> 1f
+        isGlassMode -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground)
         isTilesOnlyMode && settings.transparentTiles -> settings.tileOpacity.coerceAtMost(0.86f)
         isTilesOnlyMode -> 0.72f
         settings.transparentTiles && hasActiveBackground -> settings.tileOpacity
@@ -180,18 +184,19 @@ fun MetroTileView(
         payload = livePayload,
         tilePhase = tilePhase,
         settings = settings,
-        isEditMode = isEditMode
+        isEditMode = isEditMode,
+        hasContacts = contacts.isNotEmpty()
     )
 
+    val isHighlightedBorder = isDropFolderTarget || (isEditMode && isSelectedInEdit)
     val borderColor = when {
-        isDropFolderTarget -> Color.White
-        isEditMode && isSelectedInEdit -> Color.White
+        isHighlightedBorder -> Color.White
         motion.pulseGlowAlpha > 0.05f -> Color.White.copy(alpha = 0.16f + 0.44f * motion.pulseGlowAlpha)
         isTilesOnlyMode -> Color.White.copy(alpha = 0.22f)
         settings.transparentTiles -> Color.White.copy(alpha = 0.16f)
         else -> Color.Transparent
     }
-    val borderWidth = if (isDropFolderTarget || (isEditMode && isSelectedInEdit)) 2.dp else 1.dp
+    val borderWidth = if (isHighlightedBorder) 2.dp else 1.dp
 
     val combinedScale = editScale * motion.flipDepthScale * motion.pulseScale
     val showBackByPhase = (tilePhase % 2 == 1) &&
@@ -224,10 +229,24 @@ fun MetroTileView(
                 }
             }
             .background(tileSurfaceColor, RectangleShape)
-            .border(borderWidth, borderColor, RectangleShape)
+            .then(
+                if (isGlassMode) {
+                    Modifier.metroGlassBorder(
+                        intensity = settings.glassIntensity,
+                        width = borderWidth,
+                        highlighted = isHighlightedBorder
+                    )
+                } else {
+                    Modifier.border(borderWidth, borderColor, RectangleShape)
+                }
+            )
             .clipToBounds()
             .clickable(onClick = onTap)
     ) {
+        if (isGlassMode) {
+            MetroGlassPaneOverlay(intensity = settings.glassIntensity)
+        }
+
         // Counter-rotate inner content by 180° whenever the whole tile is flipped onto its back face
         Box(
             modifier = Modifier
@@ -249,6 +268,33 @@ fun MetroTileView(
                     tile = tile,
                     widgetHost = widgetHost
                 )
+
+                tile.tileType == TileType.CONTACT && contacts.isNotEmpty() -> {
+                    LiveTileFaceSwitcher(
+                        effectiveAnimation = motion.effectiveAnimation,
+                        showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
+                            motion.showFlippedBackFace
+                        } else {
+                            showBackByPhase
+                        },
+                        front = {
+                            PeopleLiveTileFrontFace(
+                                tile = tile,
+                                contacts = contacts,
+                                settings = settings,
+                                tilePhase = tilePhase
+                            )
+                        },
+                        back = {
+                            PeopleLiveTileBackFace(
+                                tile = tile,
+                                contacts = contacts,
+                                settings = settings,
+                                tilePhase = tilePhase
+                            )
+                        }
+                    )
+                }
 
                 tile.tileType == TileType.PHOTOS && livePayload != null -> {
                     if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {

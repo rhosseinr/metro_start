@@ -72,12 +72,67 @@ class StartLayoutRepository @Inject constructor(
     suspend fun ensureDefaultLayoutSeeded(installedApps: List<AppEntry>) {
         val existingTiles = tileDao.getAllTilesOnce()
         val existingFolders = folderDao.getAllFoldersOnce()
-        if (existingTiles.isNotEmpty() || existingFolders.isNotEmpty()) return
+        if (existingTiles.isNotEmpty() || existingFolders.isNotEmpty()) {
+            relinkUnboundDefaultTiles(installedApps)
+            return
+        }
 
         val settings = settingsStore.settingsFlow.first()
         val defaultTiles = buildDefaultWindowsStartLayout(installedApps)
         val packed = TilePackingEngine.pack(defaultTiles, settings.unitColumns)
         persistPackedLayout(packed)
+    }
+
+    /**
+     * Repairs previously seeded default tiles that are still bound to "builtin.*" placeholders
+     * (e.g. from an early scan race) and upgrades the default People tile to [TileType.CONTACT].
+     * Preserves user-chosen size, color, position, and folder placement.
+     */
+    suspend fun relinkUnboundDefaultTiles(installedApps: List<AppEntry>) {
+        val allEntities = tileDao.getAllTilesOnce()
+        if (allEntities.isEmpty()) return
+
+        var changed = false
+        val updatedEntities = allEntities.map { entity ->
+            val category = DefaultAppCategory.fromDefaultTileId(entity.id)
+                ?: return@map entity
+
+            val shouldUpgradeContactsType = category == DefaultAppCategory.CONTACTS &&
+                entity.tileType != TileType.CONTACT.name
+            val needsPackageLink = entity.packageName.startsWith("builtin.") &&
+                category != DefaultAppCategory.SETTINGS
+
+            if (!shouldUpgradeContactsType && !needsPackageLink) {
+                return@map entity
+            }
+
+            val resolved = if (needsPackageLink && installedApps.isNotEmpty()) {
+                installedAppsRepository.resolveCategoryApp(category, installedApps)
+            } else {
+                null
+            }
+
+            if (resolved != null || shouldUpgradeContactsType) {
+                changed = true
+                entity.copy(
+                    packageName = resolved?.packageName ?: entity.packageName,
+                    className = resolved?.className ?: entity.className,
+                    label = if (entity.packageName.startsWith("builtin.") && resolved != null) {
+                        resolved.label
+                    } else {
+                        entity.label
+                    },
+                    tileType = if (shouldUpgradeContactsType) TileType.CONTACT.name else entity.tileType
+                )
+            } else {
+                entity
+            }
+        }
+
+        if (changed) {
+            val folders = folderDao.getAllFoldersOnce()
+            layoutTxDao.replaceEntireLayout(tileDao, folderDao, folders, updatedEntities)
+        }
     }
 
     suspend fun resetToDefaultLayout(installedApps: List<AppEntry>) {
@@ -442,10 +497,10 @@ class StartLayoutRepository @Inject constructor(
 
         val tiles = mutableListOf<TileItem>()
 
-        // Row 0-1: Phone (2x2), Messages (2x2), People (2x2)
+        // Row 0-1: Phone (2x2), Messages (2x2), People / Contacts (2x2 Live Tile)
         tiles += resolveTile(DefaultAppCategory.PHONE, TileSize.MEDIUM)
         tiles += resolveTile(DefaultAppCategory.MESSAGES, TileSize.MEDIUM)
-        tiles += resolveTile(DefaultAppCategory.CONTACTS, TileSize.MEDIUM)
+        tiles += resolveTile(DefaultAppCategory.CONTACTS, TileSize.MEDIUM, TileType.CONTACT)
 
         // Row 2-3: Wide Calendar (4x2) + Medium Clock (2x2)
         tiles += resolveTile(DefaultAppCategory.CALENDAR, TileSize.WIDE, TileType.CALENDAR)
@@ -473,9 +528,20 @@ class StartLayoutRepository @Inject constructor(
         tiles += resolveTile(DefaultAppCategory.MUSIC, TileSize.MEDIUM)
         tiles += resolveTile(DefaultAppCategory.GALLERY, TileSize.WIDE, TileType.PHOTOS)
 
-        // Row 8-9: Play Store (2x2), Settings (2x2), plus up to 2 additional installed apps as Small/Medium
+        // Row 8-9: Play Store (2x2), Settings (2x2 -> opens MetroStart Settings)
         tiles += resolveTile(DefaultAppCategory.PLAY_STORE, TileSize.MEDIUM)
-        tiles += resolveTile(DefaultAppCategory.SETTINGS, TileSize.MEDIUM)
+        tiles += TileItem(
+            id = "default_settings",
+            packageName = "builtin.settings",
+            className = "",
+            label = DefaultAppCategory.SETTINGS.displayLabel,
+            size = TileSize.MEDIUM,
+            row = 0,
+            col = 0,
+            tileType = TileType.APP,
+            liveTileEnabled = true,
+            sortOrder = order++
+        )
 
         val extras = installed.filterNot { it.packageName in usedPackages }.take(2)
         for (extra in extras) {

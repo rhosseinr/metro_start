@@ -96,7 +96,9 @@ fun ActionCenterSheet(
     onClearAll: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    glassModeEnabled: Boolean = false,
+    glassIntensity: Float = 0.65f
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -113,7 +115,18 @@ fun ActionCenterSheet(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF50B0B0B))
+                .then(
+                    if (glassModeEnabled) {
+                        Modifier.background(
+                            MetroGlassStyle.glassSheetBackground(
+                                baseColor = Color(0xFF0E1117),
+                                intensity = glassIntensity
+                            )
+                        )
+                    } else {
+                        Modifier.background(Color(0xF50B0B0B))
+                    }
+                )
                 .metroTopBarPadding(
                     useWindowsStatusBar = useWindowsStatusBar,
                     windowsStatusBarHeight = windowsStatusBarHeight
@@ -320,6 +333,8 @@ fun ActionCenterSheet(
                                 state = qa,
                                 accent = accent,
                                 isEditing = editingQuickActions,
+                                glassModeEnabled = glassModeEnabled,
+                                glassIntensity = glassIntensity,
                                 onClick = { onQuickActionClick(qa.type) },
                                 onMoveUp = { onReorderQuickAction(qa.type, true) },
                                 onMoveDown = { onReorderQuickAction(qa.type, false) },
@@ -419,17 +434,30 @@ private fun QuickActionTile(
     state: QuickActionState,
     accent: Color,
     isEditing: Boolean,
+    glassModeEnabled: Boolean,
+    glassIntensity: Float,
     onClick: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (state.isActive) accent else Color(0xFF262626)
+    val bg = when {
+        glassModeEnabled && state.isActive -> accent.copy(alpha = 0.56f)
+        glassModeEnabled -> Color.White.copy(alpha = 0.12f)
+        state.isActive -> accent
+        else -> Color(0xFF262626)
+    }
     Box(
         modifier = modifier
             .height(64.dp)
             .background(bg, RectangleShape)
-            .border(if (isEditing) 1.dp else 0.dp, if (isEditing) Color.White else Color.Transparent)
+            .then(
+                when {
+                    isEditing -> Modifier.border(1.dp, Color.White, RectangleShape)
+                    glassModeEnabled -> Modifier.metroGlassBorder(intensity = glassIntensity, width = 1.dp)
+                    else -> Modifier
+                }
+            )
             .clickable(enabled = !isEditing, onClick = onClick)
             .padding(6.dp)
             .testTag("quick_action_${state.type.name.lowercase()}")

@@ -1,11 +1,13 @@
 package com.example
 
+import com.example.data.repository.DefaultAppCategory
 import com.example.domain.engine.AppListGroupingEngine
 import com.example.domain.engine.FuzzyAppSearchEngine
 import com.example.domain.engine.LiveTileScheduler
 import com.example.domain.engine.TilePackingEngine
 import com.example.domain.model.AccentColorGroup
 import com.example.domain.model.AppEntry
+import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileAnimationType
 import com.example.domain.model.LiveTileEffectMode
 import com.example.domain.model.LiveTilePayload
@@ -14,6 +16,7 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
 import com.example.domain.model.WindowsAccentPalette
+import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.findAppLabelMatchIndices
 import com.example.ui.components.resolveEffectiveLiveTileAnimation
 import org.junit.Assert.assertEquals
@@ -348,5 +351,39 @@ class MetroLauncherEnginesTest {
         // Empty query and non-matching query return empty set
         assertTrue(findAppLabelMatchIndices("Camera", "").isEmpty())
         assertTrue(findAppLabelMatchIndices("Camera", "xyz").isEmpty())
+    }
+
+    @Test
+    fun `DefaultAppCategory resolves default tile ids and builtin packages accurately`() {
+        assertEquals(DefaultAppCategory.CAMERA, DefaultAppCategory.fromDefaultTileId("default_camera"))
+        assertEquals(DefaultAppCategory.CONTACTS, DefaultAppCategory.fromDefaultTileId("default_contacts"))
+        assertEquals(DefaultAppCategory.SETTINGS, DefaultAppCategory.fromDefaultTileId("default_settings"))
+        assertEquals(DefaultAppCategory.GALLERY, DefaultAppCategory.fromPackageOrType("tile_123", "builtin.gallery"))
+        assertEquals(DefaultAppCategory.PHONE, DefaultAppCategory.fromPackageOrType("default_phone", "com.android.dialer"))
+        assertNull(DefaultAppCategory.fromPackageOrType("tile_custom", "com.example.custom"))
+    }
+
+    @Test
+    fun `MetroGlassStyle tileTintAlpha stays translucent and scales with glass intensity`() {
+        val low = LauncherSettings(glassModeEnabled = true, glassIntensity = 0.2f, tileOpacity = 0.7f)
+        val high = LauncherSettings(glassModeEnabled = true, glassIntensity = 1.0f, tileOpacity = 0.7f)
+        val alphaLow = MetroGlassStyle.tileTintAlpha(low, hasActiveBackground = true)
+        val alphaHigh = MetroGlassStyle.tileTintAlpha(high, hasActiveBackground = true)
+        assertTrue(alphaLow in 0.10f..0.56f)
+        assertTrue(alphaHigh in 0.10f..0.56f)
+        assertTrue(alphaHigh > alphaLow)
+    }
+
+    @Test
+    fun `resolveEffectiveLiveTileAnimation animates CONTACT People tiles`() {
+        val contactsTile = tile("default_contacts", TileSize.MEDIUM).copy(tileType = TileType.CONTACT)
+        assertEquals(
+            LiveTileAnimationType.SLIDE_UP,
+            resolveEffectiveLiveTileAnimation(contactsTile, null, LiveTileEffectMode.WINDOWS_MIXED)
+        )
+        assertEquals(
+            LiveTileAnimationType.FLIP_3D,
+            resolveEffectiveLiveTileAnimation(contactsTile, null, LiveTileEffectMode.FLIP_3D)
+        )
     }
 }

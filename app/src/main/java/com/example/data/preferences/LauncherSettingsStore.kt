@@ -41,6 +41,8 @@ class LauncherSettingsStore @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val TRANSPARENT_TILES = booleanPreferencesKey("transparent_tiles")
         val TILE_OPACITY = floatPreferencesKey("tile_opacity")
+        val GLASS_MODE_ENABLED = booleanPreferencesKey("glass_mode_enabled")
+        val GLASS_INTENSITY = floatPreferencesKey("glass_intensity")
         val SHOW_BG_PICTURE = booleanPreferencesKey("show_bg_picture")
         val WALLPAPER_MODE = stringPreferencesKey("wallpaper_mode")
         val BACKGROUND_DISPLAY_MODE = stringPreferencesKey("background_display_mode")
@@ -86,6 +88,8 @@ class LauncherSettingsStore @Inject constructor(
                 .getOrDefault(ThemeMode.DARK),
             transparentTiles = prefs[Keys.TRANSPARENT_TILES] ?: true,
             tileOpacity = (prefs[Keys.TILE_OPACITY] ?: 0.78f).coerceIn(0.15f, 1.0f),
+            glassModeEnabled = prefs[Keys.GLASS_MODE_ENABLED] ?: false,
+            glassIntensity = (prefs[Keys.GLASS_INTENSITY] ?: 0.65f).coerceIn(0.2f, 1.0f),
             showBackgroundPicture = prefs[Keys.SHOW_BG_PICTURE] ?: true,
             wallpaperMode = runCatching {
                 WallpaperMode.valueOf(prefs[Keys.WALLPAPER_MODE] ?: WallpaperMode.SYSTEM_WALLPAPER.name)
@@ -140,6 +144,8 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.TRANSPARENT_TILES] = next.transparentTiles
             prefs[Keys.TILE_OPACITY] = next.tileOpacity.coerceIn(0.15f, 1.0f)
+            prefs[Keys.GLASS_MODE_ENABLED] = next.glassModeEnabled
+            prefs[Keys.GLASS_INTENSITY] = next.glassIntensity.coerceIn(0.2f, 1.0f)
             prefs[Keys.SHOW_BG_PICTURE] = next.showBackgroundPicture
             prefs[Keys.WALLPAPER_MODE] = next.wallpaperMode.name
             prefs[Keys.BACKGROUND_DISPLAY_MODE] = next.backgroundDisplayMode.name

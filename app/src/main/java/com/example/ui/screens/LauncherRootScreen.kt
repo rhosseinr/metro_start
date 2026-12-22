@@ -165,7 +165,8 @@ fun LauncherRootScreen(
                         onOpenAllApps = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
                         onSwipeDownNotificationCenter = handleSwipeDownNotificationCenter,
                         onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
-                        onVisibleTilesChanged = viewModel::onVisibleTilesChanged
+                        onVisibleTilesChanged = viewModel::onVisibleTilesChanged,
+                        contacts = uiState.contacts
                     )
                 } else {
                     AllAppsScreen(
@@ -271,7 +272,9 @@ fun LauncherRootScreen(
                 onDismissNotification = viewModel::dismissNotification,
                 onClearAll = viewModel::clearAllNotifications,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
-                onClose = viewModel::closeOverlay
+                onClose = viewModel::closeOverlay,
+                glassModeEnabled = uiState.settings.glassModeEnabled && !uiState.settings.performanceMode,
+                glassIntensity = uiState.settings.glassIntensity
             )
 
             // Settings Screen Overlay
@@ -289,7 +292,11 @@ fun LauncherRootScreen(
                     onClose = viewModel::closeOverlay,
                     tiles = uiState.tiles,
                     onCustomizeTile = viewModel::openTileCustomization,
-                    onResetAllTileColors = viewModel::resetAllTileColors
+                    onResetAllTileColors = viewModel::resetAllTileColors,
+                    hasContactsPermission = uiState.hasContactsPermission,
+                    contactsCount = uiState.contacts.size,
+                    onContactsPermissionUpdated = viewModel::onContactsPermissionUpdated,
+                    onOpenContactsApp = viewModel::openContactsApp
                 )
             }
 

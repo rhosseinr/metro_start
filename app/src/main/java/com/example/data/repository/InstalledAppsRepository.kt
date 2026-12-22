@@ -8,6 +8,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Process
 import android.os.UserHandle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import com.example.data.icon.TileIconCache
 import com.example.domain.model.AppEntry
@@ -35,6 +39,9 @@ class InstalledAppsRepository @Inject constructor(
     private val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
+
+    private val _isInitialScanComplete = MutableStateFlow(false)
+    val isInitialScanComplete: StateFlow<Boolean> = _isInitialScanComplete.asStateFlow()
 
     private val recentlyAddedWindowMs = 7L * 24L * 60L * 60L * 1000L // 7 days
 
@@ -95,6 +102,7 @@ class InstalledAppsRepository @Inject constructor(
             .sortedBy { it.label.lowercase() }
 
         _apps.value = entries
+        _isInitialScanComplete.value = true
     }
 
     private fun refreshPackage(packageName: String, user: UserHandle) {
@@ -189,11 +197,13 @@ class InstalledAppsRepository @Inject constructor(
      */
     fun resolveCategoryApp(category: DefaultAppCategory, installed: List<AppEntry>): AppEntry? {
         val pm = context.packageManager
-        val intentPkg = category.resolveIntent()?.let { intent ->
-            pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        }
-        if (intentPkg != null && intentPkg != "android" && intentPkg != context.packageName) {
-            installed.firstOrNull { it.packageName == intentPkg }?.let { return it }
+        for (intent in category.resolveIntents()) {
+            val intentPkg = runCatching {
+                pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            }.getOrNull()
+            if (intentPkg != null && intentPkg != "android" && intentPkg != context.packageName) {
+                installed.firstOrNull { it.packageName == intentPkg }?.let { return it }
+            }
         }
         for (hint in category.packageHints) {
             installed.firstOrNull {
@@ -203,32 +213,121 @@ class InstalledAppsRepository @Inject constructor(
         }
         return null
     }
+
+    /**
+     * Attempts to launch a semantic app category using its installed package match first,
+     * then falling back to standard Android implicit intents.
+     */
+    fun launchCategoryFallback(category: DefaultAppCategory): Boolean {
+        val resolved = resolveCategoryApp(category, _apps.value)
+        if (resolved != null && launchApp(resolved.packageName, resolved.className)) {
+            return true
+        }
+        for (intent in category.resolveIntents()) {
+            val launched = runCatching {
+                val safeIntent = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(safeIntent)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
+    }
+
+    fun openSystemSettings(): Boolean = runCatching {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
 }
 
 enum class DefaultAppCategory(
     val displayLabel: String,
     val packageHints: List<String>
 ) {
-    PHONE("Phone", listOf("dialer", "telecom", "phone", "call")),
-    MESSAGES("Messaging", listOf("messaging", "mms", "sms", "messages")),
-    CONTACTS("People", listOf("contacts", "people")),
-    CAMERA("Camera", listOf("camera")),
-    GALLERY("Photos", listOf("photos", "gallery", "media")),
-    BROWSER("Edge", listOf("chrome", "browser", "firefox", "edge", "webview")),
-    EMAIL("Mail", listOf("gm", "mail", "outlook", "email")),
-    CALENDAR("Calendar", listOf("calendar")),
-    CLOCK("Alarms & Clock", listOf("deskclock", "clock", "alarm")),
-    SETTINGS("Settings", listOf("settings")),
-    PLAY_STORE("Store", listOf("vending", "play", "store")),
-    MAPS("Maps", listOf("maps", "navigation")),
-    MUSIC("Groove Music", listOf("music", "spotify", "youtube.music", "audio"));
+    PHONE("Phone", listOf("dialer", "telecom", "phone", "call", "تلفن")),
+    MESSAGES("Messaging", listOf("messaging", "mms", "sms", "messages", "پیام")),
+    CONTACTS("People", listOf("contacts", "people", "مخاطب")),
+    CAMERA("Camera", listOf("camera", "دوربین")),
+    GALLERY("Photos", listOf("photos", "gallery", "media", "گالری", "تصاویر")),
+    BROWSER("Edge", listOf("chrome", "browser", "firefox", "edge", "safari", "مرورگر")),
+    EMAIL("Mail", listOf("gm", "gmail", "mail", "outlook", "email", "ایمیل")),
+    CALENDAR("Calendar", listOf("calendar", "تقویم")),
+    CLOCK("Alarms & Clock", listOf("deskclock", "clock", "alarm", "ساعت")),
+    SETTINGS("Settings", listOf("settings", "تنظیمات")),
+    PLAY_STORE("Store", listOf("vending", "play", "store", "فروشگاه")),
+    MAPS("Maps", listOf("maps", "navigation", "neshan", "balad", "نقشه")),
+    MUSIC("Groove Music", listOf("music", "spotify", "youtube.music", "audio", "موزیک"));
 
-    fun resolveIntent(): Intent? = when (this) {
-        PHONE -> Intent(Intent.ACTION_DIAL)
-        MESSAGES -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
-        BROWSER -> Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
-        CAMERA -> Intent("android.media.action.IMAGE_CAPTURE")
-        SETTINGS -> Intent(Settings.ACTION_SETTINGS)
-        else -> null
+    fun resolveIntent(): Intent? = resolveIntents().firstOrNull()
+
+    fun resolveIntents(): List<Intent> = when (this) {
+        PHONE -> listOf(
+            Intent(Intent.ACTION_DIAL)
+        )
+        MESSAGES -> listOf(
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING)
+        )
+        CONTACTS -> listOf(
+            Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
+        )
+        CAMERA -> listOf(
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        )
+        GALLERY -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY),
+            Intent(Intent.ACTION_VIEW).apply { type = "image/*" }
+        )
+        BROWSER -> listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+        )
+        EMAIL -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+        )
+        CALENDAR -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+            Intent(
+                Intent.ACTION_VIEW,
+                CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
+            )
+        )
+        CLOCK -> listOf(
+            Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        )
+        SETTINGS -> listOf(
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        PLAY_STORE -> listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store"))
+        )
+        MAPS -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS),
+            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0"))
+        )
+        MUSIC -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+        )
+    }
+
+    companion object {
+        fun fromDefaultTileId(tileId: String): DefaultAppCategory? {
+            if (!tileId.startsWith("default_")) return null
+            val key = tileId.removePrefix("default_").uppercase()
+            return entries.firstOrNull { it.name == key }
+        }
+
+        fun fromPackageOrType(tileId: String, packageName: String): DefaultAppCategory? {
+            fromDefaultTileId(tileId)?.let { return it }
+            if (packageName.startsWith("builtin.")) {
+                val key = packageName.removePrefix("builtin.").uppercase()
+                return entries.firstOrNull { it.name == key }
+            }
+            return null
+        }
     }
 }

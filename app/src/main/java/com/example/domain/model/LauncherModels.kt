@@ -235,6 +235,14 @@ data class MediaNowPlaying(
     val isPlaying: Boolean
 )
 
+@Immutable
+data class ContactPreviewItem(
+    val id: Long,
+    val displayName: String,
+    val photoThumbUri: String? = null,
+    val lookupKey: String = ""
+)
+
 /**
  * Persisted user preferences for MetroStart.
  */
@@ -245,6 +253,8 @@ data class LauncherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val transparentTiles: Boolean = true,
     val tileOpacity: Float = 0.78f,
+    val glassModeEnabled: Boolean = false,
+    val glassIntensity: Float = 0.65f,
     val showBackgroundPicture: Boolean = true,
     val wallpaperMode: WallpaperMode = WallpaperMode.SYSTEM_WALLPAPER,
     val backgroundDisplayMode: BackgroundDisplayMode = BackgroundDisplayMode.FULL_SCREEN,

@@ -86,6 +86,7 @@ import com.example.R
 import com.example.data.icon.TileIconCache
 import com.example.domain.engine.TilePackingEngine
 import com.example.domain.model.BackgroundDisplayMode
+import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.TileItem
@@ -156,7 +157,8 @@ fun StartScreen(
     onSwipeDownNotificationCenter: () -> Unit,
     onDoubleTapEmptySpace: () -> Unit,
     onVisibleTilesChanged: (Set<String>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contacts: List<ContactPreviewItem> = emptyList()
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -339,8 +341,12 @@ fun StartScreen(
             }
         }
 
-        // 2. Main Scrollable Start Tile Grid
-        BoxWithConstraints(
+        // 2. Main Scrollable Start Tile Grid + bottom icon-only All apps bar
+        val useLightChrome = hasActiveBackground && !isTilesOnlyMode
+        val headerFg = if (useLightChrome) Color.White else MaterialTheme.colorScheme.onBackground
+        val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .metroTopBarPadding(
@@ -349,10 +355,15 @@ fun StartScreen(
                 )
                 .navigationBarsPadding()
                 .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp)
-                .nestedScroll(pullDownNestedScroll),
-            contentAlignment = Alignment.TopCenter
         ) {
-            val viewportHeightPx = with(density) { maxHeight.toPx() }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .nestedScroll(pullDownNestedScroll),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                val viewportHeightPx = with(density) { maxHeight.toPx() }
             val sideMarginDp = 10.dp
             val gutterDp = 4.dp
             val unitColumns = settings.unitColumns
@@ -415,45 +426,7 @@ fun StartScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = sideMarginDp)
             ) {
-                // Top "All apps" shortcut row at the top of the Start screen
-                val useLightChrome = hasActiveBackground && !isTilesOnlyMode
-                val headerFg = if (useLightChrome) Color.White else MaterialTheme.colorScheme.onBackground
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clickable(onClick = onOpenAllApps)
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                            .testTag("start_all_apps_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.all_apps),
-                            color = headerFg,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .border(1.5.dp, headerFg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = stringResource(R.string.all_apps),
-                                tint = headerFg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
+                Spacer(Modifier.height(6.dp))
 
                 // Edit Mode subtle top action strip
                 AnimatedVisibility(visible = isEditMode) {
@@ -575,6 +548,7 @@ fun StartScreen(
                                 onUnpin = { onUnpinTile(tile.id) },
                                 onRequestResize = { resizeTargetTile = tile },
                                 onCustomize = { onCustomizeTile(tile.id) },
+                                contacts = contacts,
                                 modifier = Modifier
                                     .offset { finalOffset }
                                     .size(width = tileWidthDp, height = tileHeightDp)
@@ -662,6 +636,7 @@ fun StartScreen(
                             onHeightChanged = { measuredHeight ->
                                 measuredFolderTrayHeightPx = measuredHeight
                             },
+                            contacts = contacts,
                             modifier = Modifier
                                 .offset { IntOffset(0, trayOffsetY) }
                                 .fillMaxWidth()
@@ -670,7 +645,47 @@ fun StartScreen(
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
+            }
+            }
+
+            // Bottom icon-only "All apps" trigger beneath the Start tile grid
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(onClick = onOpenAllApps)
+                        .testTag("start_all_apps_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .then(
+                                if (isGlassMode) {
+                                    Modifier
+                                        .background(headerFg.copy(alpha = 0.14f), RectangleShape)
+                                        .border(1.dp, headerFg.copy(alpha = 0.55f), RectangleShape)
+                                } else {
+                                    Modifier
+                                        .border(1.5.dp, headerFg.copy(alpha = 0.9f), RectangleShape)
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = stringResource(R.string.all_apps),
+                            tint = headerFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
 
