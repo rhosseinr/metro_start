@@ -1,4 +1,15 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.util.Base64
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
   alias(libs.plugins.android.application)
@@ -144,4 +155,82 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.hilt.compiler)
+}
+
+abstract class EnsureDebugKeystoreTask : DefaultTask() {
+  @get:OutputFile
+  abstract val keystoreFile: RegularFileProperty
+
+  @get:InputFile
+  @get:Optional
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val keystoreBase64File: RegularFileProperty
+
+  @TaskAction
+  fun ensureKeystore() {
+    val target = keystoreFile.get().asFile
+    if (target.exists()) return
+
+    target.parentFile?.mkdirs()
+    val b64File = keystoreBase64File.orNull?.asFile
+    if (b64File != null && b64File.exists()) {
+      val cleanBase64 = b64File.readText(Charsets.UTF_8).replace(Regex("\\s+"), "")
+      target.writeBytes(Base64.getDecoder().decode(cleanBase64))
+      logger.lifecycle("Restored ${target.name} from ${b64File.name}")
+      return
+    }
+
+    val isWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+    val keytoolBinary = if (isWindows) "keytool.exe" else "keytool"
+    val keytoolExecutable =
+      File(System.getProperty("java.home"), "bin/$keytoolBinary")
+        .takeIf { it.exists() }
+        ?.absolutePath ?: keytoolBinary
+
+    val process =
+      ProcessBuilder(
+          keytoolExecutable,
+          "-genkeypair",
+          "-noprompt",
+          "-keystore",
+          target.absolutePath,
+          "-storepass",
+          "android",
+          "-alias",
+          "androiddebugkey",
+          "-keypass",
+          "android",
+          "-keyalg",
+          "RSA",
+          "-keysize",
+          "2048",
+          "-validity",
+          "10000",
+          "-dname",
+          "CN=Android Debug,O=Android,C=US",
+        )
+        .inheritIO()
+        .start()
+    val exitCode = process.waitFor()
+    if (exitCode != 0) {
+      throw GradleException("Failed to generate debug.keystore (keytool exit code $exitCode)")
+    }
+    logger.lifecycle("Generated standard debug keystore at ${target.absolutePath}")
+  }
+}
+
+val ensureDebugKeystore =
+  tasks.register<EnsureDebugKeystoreTask>("ensureDebugKeystore") {
+    val rootProjectDir = rootProject.layout.projectDirectory
+    keystoreFile.set(rootProjectDir.file("debug.keystore"))
+    val b64 = rootProjectDir.file("debug.keystore.base64")
+    if (b64.asFile.exists()) {
+      keystoreBase64File.set(b64)
+    }
+    outputs.doNotCacheIf("Keep local or generated debug keystore out of Gradle build cache") { true }
+    outputs.upToDateWhen { keystoreFile.get().asFile.exists() }
+  }
+
+tasks.matching { it.name == "validateSigningDebug" }.configureEach {
+  dependsOn(ensureDebugKeystore)
 }
