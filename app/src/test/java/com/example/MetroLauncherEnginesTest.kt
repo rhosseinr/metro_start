@@ -143,6 +143,31 @@ class MetroLauncherEnginesTest {
     }
 
     @Test
+    fun `reorderFolderChild moves child to target index and normalizes sortOrder`() {
+        val items = listOf(
+            tile("a", TileSize.MEDIUM, 0),
+            tile("b", TileSize.MEDIUM, 1),
+            tile("c", TileSize.MEDIUM, 2),
+            tile("d", TileSize.MEDIUM, 3)
+        )
+        var layout = TilePackingEngine.dropIntoFolder(items, "b", "a", 6, newFolderId = "f1")
+        layout = TilePackingEngine.dropIntoFolder(layout, "c", "f1", 6)
+        layout = TilePackingEngine.dropIntoFolder(layout, "d", "f1", 6)
+
+        // Move "d" (index 3) to front (index 0)
+        val movedFront = TilePackingEngine.reorderFolderChild(layout, "f1", "d", 0, 6)
+        val frontChildren = movedFront.first { it.id == "f1" }.folderChildren
+        assertEquals(listOf("d", "a", "b", "c"), frontChildren.map { it.id })
+        assertEquals(listOf(0, 1, 2, 3), frontChildren.map { it.sortOrder })
+
+        // Move "a" (index 1) past end -> clamped to last slot (index 3)
+        val movedEnd = TilePackingEngine.reorderFolderChild(movedFront, "f1", "a", 99, 6)
+        val endChildren = movedEnd.first { it.id == "f1" }.folderChildren
+        assertEquals(listOf("d", "b", "c", "a"), endChildren.map { it.id })
+        assertEquals(listOf(0, 1, 2, 3), endChildren.map { it.sortOrder })
+    }
+
+    @Test
     fun `AppListGroupingEngine groups Latin digits Persian and Cyrillic with Jump List keys`() {
         val apps = listOf(
             AppEntry("p1", "c1", "1Password", 0L),

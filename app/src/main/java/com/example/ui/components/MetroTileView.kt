@@ -82,12 +82,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.data.icon.TileIconCache
+import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileAnimationType
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
+import com.example.domain.model.WallpaperMode
 import com.example.widget.MetroWidgetHost
 
 /**
@@ -156,10 +158,18 @@ fun MetroTileView(
         label = "turnstileAlpha"
     )
 
+    val hasActiveBackground = settings.showBackgroundPicture &&
+        !settings.performanceMode &&
+        settings.wallpaperMode != WallpaperMode.NONE
+    val isTilesOnlyMode = hasActiveBackground &&
+        settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
+
     val baseColor = Color(tile.customColorHex ?: settings.accentColorHex)
     val effectiveAlpha = when {
         settings.performanceMode -> 1f
-        settings.transparentTiles && settings.showBackgroundPicture -> settings.tileOpacity
+        isTilesOnlyMode && settings.transparentTiles -> settings.tileOpacity.coerceAtMost(0.86f)
+        isTilesOnlyMode -> 0.72f
+        settings.transparentTiles && hasActiveBackground -> settings.tileOpacity
         settings.transparentTiles -> settings.tileOpacity.coerceAtLeast(0.55f)
         else -> 1f
     }
@@ -177,6 +187,7 @@ fun MetroTileView(
         isDropFolderTarget -> Color.White
         isEditMode && isSelectedInEdit -> Color.White
         motion.pulseGlowAlpha > 0.05f -> Color.White.copy(alpha = 0.16f + 0.44f * motion.pulseGlowAlpha)
+        isTilesOnlyMode -> Color.White.copy(alpha = 0.22f)
         settings.transparentTiles -> Color.White.copy(alpha = 0.16f)
         else -> Color.Transparent
     }
@@ -226,9 +237,11 @@ fun MetroTileView(
                 }
         ) {
             when {
-                tile.isFolder -> FolderTileContent(
+                tile.isFolder -> FolderTilePreviewContent(
                     tile = tile,
-                    settings = settings,
+                    monochromeIcons = settings.monochromeIcons,
+                    hideLabelsOnSmallTiles = settings.hideLabelsOnSmallTiles,
+                    accentColorHex = settings.accentColorHex,
                     iconCache = iconCache
                 )
 
@@ -662,92 +675,6 @@ private fun ClockLiveTileContent(
         if (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) {
             TileBottomLabel(text = tile.label, isSmall = tile.size == TileSize.SMALL)
         }
-    }
-}
-
-@Composable
-private fun FolderTileContent(
-    tile: TileItem,
-    settings: LauncherSettings,
-    iconCache: TileIconCache
-) {
-    val previewChildren = tile.folderChildren.take(4)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(if (tile.size == TileSize.SMALL) 4.dp else 8.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = if (tile.size == TileSize.SMALL) 0.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            for (r in 0..1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    for (c in 0..1) {
-                        val idx = r * 2 + c
-                        val child = previewChildren.getOrNull(idx)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .background(Color.White.copy(alpha = if (child != null) 0.16f else 0.05f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (child != null) {
-                                MiniTileIcon(child = child, monochrome = settings.monochromeIcons, iconCache = iconCache)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) {
-            TileBottomLabel(text = tile.label, isSmall = tile.size == TileSize.SMALL)
-        }
-    }
-}
-
-@Composable
-private fun MiniTileIcon(
-    child: TileItem,
-    monochrome: Boolean,
-    iconCache: TileIconCache
-) {
-    var bmp by remember(child.packageName, child.className, monochrome) {
-        mutableStateOf(
-            if (child.packageName.isNotBlank() && !child.packageName.startsWith("builtin.")) {
-                iconCache.getCachedSync(child.packageName, child.className, monochrome)
-            } else {
-                null
-            }
-        )
-    }
-    LaunchedEffect(child.packageName, child.className, monochrome) {
-        if (child.packageName.isNotBlank() && !child.packageName.startsWith("builtin.")) {
-            bmp = iconCache.getOrLoadIcon(child.packageName, child.className, monochrome, 64)
-        }
-    }
-    val loaded = bmp
-    if (loaded != null) {
-        Image(
-            bitmap = loaded.asImageBitmap(),
-            contentDescription = child.label,
-            modifier = Modifier.size(18.dp)
-        )
-    } else {
-        Icon(
-            imageVector = fallbackMetroIcon(child),
-            contentDescription = child.label,
-            tint = Color.White,
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 

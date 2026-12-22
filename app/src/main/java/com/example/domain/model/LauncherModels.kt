@@ -89,6 +89,7 @@ enum class ThemeMode {
 @Serializable
 enum class WallpaperMode {
     NONE,
+    SYSTEM_WALLPAPER,
     BUILTIN_HERO,
     BUILTIN_AURORA,
     BUILTIN_SUNSET,
@@ -96,10 +97,35 @@ enum class WallpaperMode {
 }
 
 @Serializable
+enum class BackgroundDisplayMode(val label: String, val description: String) {
+    FULL_SCREEN("Behind everything", "Show the background across the entire Start screen"),
+    TILES_ONLY("Inside tiles", "Windows Phone style: show the background only inside tiles")
+}
+
+@Serializable
+enum class SwipeDownAction(val label: String, val description: String) {
+    SYSTEM_NOTIFICATIONS("Android Notification Center", "Pull down to open Android's notification shade (falls back to Action Center if blocked)"),
+    ACTION_CENTER("MetroStart Action Center", "Pull down to open the built-in Windows 10 Mobile Action Center")
+}
+
+@Serializable
 enum class LiveTileSpeed(val baseIntervalMs: Long, val label: String) {
     SLOW(9000L, "Slow"),
     NORMAL(5500L, "Normal"),
     FAST(3200L, "Fast")
+}
+
+@Serializable
+enum class FolderPreviewStyle(
+    val displayName: String,
+    val description: String,
+    val maxPreviewItems: Int
+) {
+    GRID_2X2("2×2 Grid", "Classic 4-tile Windows mosaic", 4),
+    GRID_3X3("3×3 Grid", "Compact 9-tile dense mosaic", 9),
+    HERO_SPLIT("Hero + 2", "1 featured tile beside 2 mini tiles", 3),
+    LIST_STACK("Stacked", "3 horizontal icon and name strips", 3),
+    SINGLE_ICON("Single", "Lead app icon with item count", 1)
 }
 
 /**
@@ -123,7 +149,9 @@ data class TileItem(
     val widgetId: Int = -1,
     val shortcutId: String? = null,
     val uri: String? = null,
-    val folderChildren: List<TileItem> = emptyList()
+    val folderChildren: List<TileItem> = emptyList(),
+    val folderPreviewStyle: FolderPreviewStyle = FolderPreviewStyle.GRID_2X2,
+    val folderPreviewUseChildColors: Boolean = false
 ) {
     val isFolder: Boolean get() = tileType == TileType.FOLDER
 }
@@ -218,7 +246,8 @@ data class LauncherSettings(
     val transparentTiles: Boolean = true,
     val tileOpacity: Float = 0.78f,
     val showBackgroundPicture: Boolean = true,
-    val wallpaperMode: WallpaperMode = WallpaperMode.BUILTIN_HERO,
+    val wallpaperMode: WallpaperMode = WallpaperMode.SYSTEM_WALLPAPER,
+    val backgroundDisplayMode: BackgroundDisplayMode = BackgroundDisplayMode.FULL_SCREEN,
     val customWallpaperUri: String? = null,
     val parallaxEnabled: Boolean = true,
     val hideLabelsOnSmallTiles: Boolean = false,
@@ -231,6 +260,7 @@ data class LauncherSettings(
     val showWindowsStatusBar: Boolean = false,
     val showWindowsNavBar: Boolean = false,
     val doubleTapToLock: Boolean = true,
+    val swipeDownAction: SwipeDownAction = SwipeDownAction.SYSTEM_NOTIFICATIONS,
     val performanceMode: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val weatherCity: String = "Seattle",
@@ -262,7 +292,9 @@ data class BackupFolder(
     val title: String,
     val size: TileSize,
     val sortOrder: Int,
-    val customColorHex: Long? = null
+    val customColorHex: Long? = null,
+    val previewStyle: FolderPreviewStyle = FolderPreviewStyle.GRID_2X2,
+    val previewUseChildColors: Boolean = false
 )
 
 @Serializable

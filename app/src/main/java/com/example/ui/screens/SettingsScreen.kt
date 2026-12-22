@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.LauncherSettings
+import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
 import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
@@ -83,7 +84,10 @@ fun SettingsScreen(
     onDismissBackupDialog: () -> Unit,
     onResetLayout: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tiles: List<TileItem> = emptyList(),
+    onCustomizeTile: (String) -> Unit = {},
+    onResetAllTileColors: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -318,7 +322,16 @@ fun SettingsScreen(
                                 onOpenPinWebsiteModal = { showPinWebsiteDialog = true },
                                 onExportBackup = onExportBackup,
                                 onOpenImportModal = { showImportDialog = true },
-                                onResetLayout = onResetLayout
+                                onResetLayout = onResetLayout,
+                                tiles = tiles,
+                                onOpenColorsSubcategory = {
+                                    destination = SettingsDestination.Subcategory(
+                                        SettingsSubcategory.COLORS_THEME,
+                                        returnToHome = false
+                                    )
+                                },
+                                onCustomizeTile = onCustomizeTile,
+                                onResetAllTileColors = onResetAllTileColors
                             )
                             Spacer(Modifier.height(28.dp))
                         }
@@ -654,6 +667,15 @@ private fun SettingsHomeHub(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (category == SettingsCategory.PERSONALIZATION) {
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .background(accent, RectangleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                        )
+                    }
                 }
             }
         }
@@ -706,6 +728,15 @@ private fun SettingsCategorySubList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
+                    )
+                }
+                if (sub == SettingsSubcategory.COLORS_THEME) {
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .background(accent, RectangleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
                     )
                 }
             }

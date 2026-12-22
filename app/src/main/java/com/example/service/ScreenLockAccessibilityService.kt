@@ -41,5 +41,10 @@ class ScreenLockAccessibilityService : AccessibilityService() {
                 false
             }
         }
+
+        fun openNotifications(): Boolean {
+            val service = instanceRef?.get() ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        }
     }
 }

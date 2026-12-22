@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -76,8 +77,19 @@ class MainActivity : ComponentActivity() {
             LauncherRootScreen(
                 viewModel = viewModel,
                 homePressSignal = homePressSignal,
-                onReplaceSystemStatusBarChanged = ::applySystemStatusBarVisibility
+                onReplaceSystemStatusBarChanged = ::applySystemStatusBarVisibility,
+                onUseSystemWallpaperChanged = ::applySystemWallpaperFlag
             )
+        }
+    }
+
+    private fun applySystemWallpaperFlag(useSystemWallpaper: Boolean) {
+        if (useSystemWallpaper) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
         }
     }
 

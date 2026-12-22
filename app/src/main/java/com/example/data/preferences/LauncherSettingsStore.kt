@@ -12,10 +12,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileEffectMode
 import com.example.domain.model.LiveTileSpeed
 import com.example.domain.model.QuickActionType
+import com.example.domain.model.SwipeDownAction
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.WallpaperMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,6 +43,7 @@ class LauncherSettingsStore @Inject constructor(
         val TILE_OPACITY = floatPreferencesKey("tile_opacity")
         val SHOW_BG_PICTURE = booleanPreferencesKey("show_bg_picture")
         val WALLPAPER_MODE = stringPreferencesKey("wallpaper_mode")
+        val BACKGROUND_DISPLAY_MODE = stringPreferencesKey("background_display_mode")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val PARALLAX_ENABLED = booleanPreferencesKey("parallax_enabled")
         val HIDE_SMALL_LABELS = booleanPreferencesKey("hide_small_labels")
@@ -53,6 +56,7 @@ class LauncherSettingsStore @Inject constructor(
         val SHOW_WINDOWS_STATUS_BAR = booleanPreferencesKey("show_windows_status_bar")
         val SHOW_WINDOWS_NAV_BAR = booleanPreferencesKey("show_windows_nav_bar")
         val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
+        val SWIPE_DOWN_ACTION = stringPreferencesKey("swipe_down_action")
         val PERFORMANCE_MODE = booleanPreferencesKey("performance_mode")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
@@ -63,7 +67,7 @@ class LauncherSettingsStore @Inject constructor(
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
     }
 
-    val settingsFlow: Flow<LauncherSettings> = context.metroDataStore.data.map { prefs ->
+    private fun readSettings(prefs: Preferences): LauncherSettings {
         val qaOrder = prefs[Keys.QUICK_ACTION_ORDER]
             ?.split(",")
             ?.mapNotNull { runCatching { QuickActionType.valueOf(it) }.getOrNull() }
@@ -75,7 +79,7 @@ class LauncherSettingsStore @Inject constructor(
             ?.filter { it.isNotBlank() }
             ?: emptyList()
 
-        LauncherSettings(
+        return LauncherSettings(
             mediumColumns = (prefs[Keys.MEDIUM_COLUMNS] ?: 3).coerceIn(3, 4),
             accentColorHex = prefs[Keys.ACCENT_COLOR] ?: 0xFF0078D7,
             themeMode = runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name) }
@@ -84,8 +88,13 @@ class LauncherSettingsStore @Inject constructor(
             tileOpacity = (prefs[Keys.TILE_OPACITY] ?: 0.78f).coerceIn(0.15f, 1.0f),
             showBackgroundPicture = prefs[Keys.SHOW_BG_PICTURE] ?: true,
             wallpaperMode = runCatching {
-                WallpaperMode.valueOf(prefs[Keys.WALLPAPER_MODE] ?: WallpaperMode.BUILTIN_HERO.name)
-            }.getOrDefault(WallpaperMode.BUILTIN_HERO),
+                WallpaperMode.valueOf(prefs[Keys.WALLPAPER_MODE] ?: WallpaperMode.SYSTEM_WALLPAPER.name)
+            }.getOrDefault(WallpaperMode.SYSTEM_WALLPAPER),
+            backgroundDisplayMode = runCatching {
+                BackgroundDisplayMode.valueOf(
+                    prefs[Keys.BACKGROUND_DISPLAY_MODE] ?: BackgroundDisplayMode.FULL_SCREEN.name
+                )
+            }.getOrDefault(BackgroundDisplayMode.FULL_SCREEN),
             customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
             parallaxEnabled = prefs[Keys.PARALLAX_ENABLED] ?: true,
             hideLabelsOnSmallTiles = prefs[Keys.HIDE_SMALL_LABELS] ?: false,
@@ -104,6 +113,11 @@ class LauncherSettingsStore @Inject constructor(
             showWindowsStatusBar = prefs[Keys.SHOW_WINDOWS_STATUS_BAR] ?: false,
             showWindowsNavBar = prefs[Keys.SHOW_WINDOWS_NAV_BAR] ?: false,
             doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
+            swipeDownAction = runCatching {
+                SwipeDownAction.valueOf(
+                    prefs[Keys.SWIPE_DOWN_ACTION] ?: SwipeDownAction.SYSTEM_NOTIFICATIONS.name
+                )
+            }.getOrDefault(SwipeDownAction.SYSTEM_NOTIFICATIONS),
             performanceMode = prefs[Keys.PERFORMANCE_MODE] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             weatherCity = prefs[Keys.WEATHER_CITY] ?: "Seattle",
@@ -115,51 +129,11 @@ class LauncherSettingsStore @Inject constructor(
         )
     }
 
+    val settingsFlow: Flow<LauncherSettings> = context.metroDataStore.data.map(::readSettings)
+
     suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
         context.metroDataStore.edit { prefs ->
-            // Read current snapshot safely
-            val current = LauncherSettings(
-                mediumColumns = (prefs[Keys.MEDIUM_COLUMNS] ?: 3).coerceIn(3, 4),
-                accentColorHex = prefs[Keys.ACCENT_COLOR] ?: 0xFF0078D7,
-                themeMode = runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name) }
-                    .getOrDefault(ThemeMode.DARK),
-                transparentTiles = prefs[Keys.TRANSPARENT_TILES] ?: true,
-                tileOpacity = (prefs[Keys.TILE_OPACITY] ?: 0.78f).coerceIn(0.15f, 1.0f),
-                showBackgroundPicture = prefs[Keys.SHOW_BG_PICTURE] ?: true,
-                wallpaperMode = runCatching {
-                    WallpaperMode.valueOf(prefs[Keys.WALLPAPER_MODE] ?: WallpaperMode.BUILTIN_HERO.name)
-                }.getOrDefault(WallpaperMode.BUILTIN_HERO),
-                customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
-                parallaxEnabled = prefs[Keys.PARALLAX_ENABLED] ?: true,
-                hideLabelsOnSmallTiles = prefs[Keys.HIDE_SMALL_LABELS] ?: false,
-                monochromeIcons = prefs[Keys.MONOCHROME_ICONS] ?: true,
-                liveTilesEnabled = prefs[Keys.LIVE_TILES_ENABLED] ?: true,
-                liveTileSpeed = runCatching {
-                    LiveTileSpeed.valueOf(prefs[Keys.LIVE_TILE_SPEED] ?: LiveTileSpeed.NORMAL.name)
-                }.getOrDefault(LiveTileSpeed.NORMAL),
-                liveTileEffectMode = runCatching {
-                    LiveTileEffectMode.valueOf(
-                        prefs[Keys.LIVE_TILE_EFFECT_MODE] ?: LiveTileEffectMode.WINDOWS_MIXED.name
-                    )
-                }.getOrDefault(LiveTileEffectMode.WINDOWS_MIXED),
-                overrideBatterySaverAnimations = prefs[Keys.OVERRIDE_BATTERY_SAVER] ?: false,
-                showRecentlyAdded = prefs[Keys.SHOW_RECENTLY_ADDED] ?: true,
-                showWindowsStatusBar = prefs[Keys.SHOW_WINDOWS_STATUS_BAR] ?: false,
-                showWindowsNavBar = prefs[Keys.SHOW_WINDOWS_NAV_BAR] ?: false,
-                doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
-                performanceMode = prefs[Keys.PERFORMANCE_MODE] ?: false,
-                onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
-                weatherCity = prefs[Keys.WEATHER_CITY] ?: "Seattle",
-                weatherLat = prefs[Keys.WEATHER_LAT] ?: 47.6062,
-                weatherLon = prefs[Keys.WEATHER_LON] ?: -122.3321,
-                photoTileUris = prefs[Keys.PHOTO_TILE_URIS]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList(),
-                quickActionOrder = prefs[Keys.QUICK_ACTION_ORDER]
-                    ?.split(",")
-                    ?.mapNotNull { runCatching { QuickActionType.valueOf(it) }.getOrNull() }
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: QuickActionType.entries,
-                disabledLiveTilePackages = prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] ?: emptySet()
-            )
+            val current = readSettings(prefs)
             val next = transform(current)
             prefs[Keys.MEDIUM_COLUMNS] = next.mediumColumns.coerceIn(3, 4)
             prefs[Keys.ACCENT_COLOR] = next.accentColorHex
@@ -168,6 +142,7 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.TILE_OPACITY] = next.tileOpacity.coerceIn(0.15f, 1.0f)
             prefs[Keys.SHOW_BG_PICTURE] = next.showBackgroundPicture
             prefs[Keys.WALLPAPER_MODE] = next.wallpaperMode.name
+            prefs[Keys.BACKGROUND_DISPLAY_MODE] = next.backgroundDisplayMode.name
             if (next.customWallpaperUri != null) {
                 prefs[Keys.CUSTOM_WALLPAPER_URI] = next.customWallpaperUri
             } else {
@@ -184,6 +159,7 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.SHOW_WINDOWS_STATUS_BAR] = next.showWindowsStatusBar
             prefs[Keys.SHOW_WINDOWS_NAV_BAR] = next.showWindowsNavBar
             prefs[Keys.DOUBLE_TAP_LOCK] = next.doubleTapToLock
+            prefs[Keys.SWIPE_DOWN_ACTION] = next.swipeDownAction.name
             prefs[Keys.PERFORMANCE_MODE] = next.performanceMode
             prefs[Keys.ONBOARDING_COMPLETED] = next.onboardingCompleted
             prefs[Keys.WEATHER_CITY] = next.weatherCity

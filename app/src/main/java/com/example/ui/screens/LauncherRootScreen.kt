@@ -34,10 +34,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.model.SwipeDownAction
+import com.example.domain.model.WallpaperMode
+import com.example.service.NotificationShadeController
 import com.example.ui.components.ActionCenterSheet
 import com.example.ui.components.TileCustomizationDialog
 import com.example.ui.components.WindowsStatusBar
@@ -60,16 +64,40 @@ import kotlinx.coroutines.launch
 fun LauncherRootScreen(
     viewModel: LauncherViewModel,
     homePressSignal: Int,
-    onReplaceSystemStatusBarChanged: (Boolean) -> Unit = {}
+    onReplaceSystemStatusBarChanged: (Boolean) -> Unit = {},
+    onUseSystemWallpaperChanged: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
 
+    val useSystemWallpaper = uiState.settings.showBackgroundPicture &&
+        !uiState.settings.performanceMode &&
+        uiState.settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
+
     // Synchronize Android system status bar visibility immediately when toggled
     LaunchedEffect(uiState.settings.showWindowsStatusBar) {
         onReplaceSystemStatusBarChanged(uiState.settings.showWindowsStatusBar)
+    }
+
+    // Synchronize Android live/static wallpaper window flag immediately when toggled
+    LaunchedEffect(useSystemWallpaper) {
+        onUseSystemWallpaperChanged(useSystemWallpaper)
+    }
+
+    val handleSwipeDownNotificationCenter: () -> Unit = {
+        when (uiState.settings.swipeDownAction) {
+            SwipeDownAction.SYSTEM_NOTIFICATIONS -> {
+                if (!NotificationShadeController.expandSystemNotificationShade(context)) {
+                    viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                }
+            }
+            SwipeDownAction.ACTION_CENTER -> {
+                viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+            }
+        }
     }
 
     // Pressing hardware/gesture Home returns smoothly to Start screen (page 0)
@@ -130,24 +158,21 @@ fun LauncherRootScreen(
                         onMoveTile = viewModel::moveTile,
                         onDropIntoFolder = viewModel::dropTileIntoFolder,
                         onRemoveFromFolder = viewModel::removeTileFromFolder,
+                        onReorderFolderChild = viewModel::reorderFolderChild,
                         onRenameFolder = viewModel::renameTileOrFolder,
                         onCollapseFolder = viewModel::collapseFolder,
                         onCustomizeTile = viewModel::openTileCustomization,
                         onOpenAllApps = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
-                        onOpenActionCenter = { viewModel.openOverlay(ActiveOverlay.ACTION_CENTER) },
-                        onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                        onSwipeDownNotificationCenter = handleSwipeDownNotificationCenter,
                         onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
                         onVisibleTilesChanged = viewModel::onVisibleTilesChanged
                     )
                 } else {
                     AllAppsScreen(
                         groupedApps = uiState.groupedApps,
-                        filteredApps = uiState.filteredApps,
                         recentlyAddedApps = uiState.recentlyAddedApps,
-                        searchQuery = uiState.searchQuery,
                         settings = uiState.settings,
                         iconCache = viewModel.iconCache,
-                        onSearchQueryChange = viewModel::onSearchQueryChanged,
                         onAppClick = viewModel::onAppTapped,
                         onPinToStart = viewModel::pinAppToStart,
                         onAppInfo = { viewModel.openAppInfo(it.packageName) },
@@ -157,22 +182,22 @@ fun LauncherRootScreen(
                 }
             }
 
-            // Top pull-down strip for Windows 10 Mobile Action Center gesture (when using native Android status bar)
+            // Top pull-down strip for Notification Center gesture (when using native Android status bar)
             if (!uiState.settings.showWindowsStatusBar && uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .height(28.dp)
+                        .height(40.dp)
                         .align(Alignment.TopCenter)
-                        .pointerInput(Unit) {
+                        .pointerInput(uiState.settings.swipeDownAction) {
                             var pulled = 0f
                             detectVerticalDragGestures(
                                 onDragStart = { pulled = 0f },
                                 onVerticalDrag = { _, dragAmount ->
                                     pulled += dragAmount
-                                    if (pulled > 42f) {
-                                        viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                                    if (pulled > 40f) {
+                                        handleSwipeDownNotificationCenter()
                                         pulled = 0f
                                     }
                                 }
@@ -261,7 +286,10 @@ fun LauncherRootScreen(
                     onImportBackup = viewModel::importLayoutBackup,
                     onDismissBackupDialog = viewModel::dismissBackupDialog,
                     onResetLayout = viewModel::resetStartLayout,
-                    onClose = viewModel::closeOverlay
+                    onClose = viewModel::closeOverlay,
+                    tiles = uiState.tiles,
+                    onCustomizeTile = viewModel::openTileCustomization,
+                    onResetAllTileColors = viewModel::resetAllTileColors
                 )
             }
 
@@ -281,14 +309,24 @@ fun LauncherRootScreen(
                     tile = customizing,
                     unitColumns = uiState.settings.unitColumns,
                     accentColorHex = uiState.settings.accentColorHex,
-                    onSave = { label, color, live ->
-                        viewModel.saveTileCustomization(customizing.id, label, color, live)
+                    onSave = { label, color, live, previewStyle, previewUseChildColors ->
+                        viewModel.saveTileCustomization(
+                            id = customizing.id,
+                            label = label,
+                            customColorHex = color,
+                            liveTileEnabled = live,
+                            folderPreviewStyle = previewStyle,
+                            folderPreviewUseChildColors = previewUseChildColors
+                        )
                     },
                     onResize = { newSize -> viewModel.resizeTile(customizing.id, newSize) },
                     onUnpin = { viewModel.unpinTile(customizing.id) },
                     onAppInfo = { viewModel.openAppInfo(customizing.packageName) },
                     onUninstall = { viewModel.uninstallApp(customizing.packageName) },
-                    onDismiss = viewModel::closeTileCustomization
+                    onDismiss = viewModel::closeTileCustomization,
+                    iconCache = viewModel.iconCache,
+                    monochromeIcons = uiState.settings.monochromeIcons,
+                    hideLabelsOnSmallTiles = uiState.settings.hideLabelsOnSmallTiles
                 )
             }
 
@@ -306,7 +344,7 @@ fun LauncherRootScreen(
                                 viewModel.closeOverlay()
                             }
                         }
-                        .pointerInput(uiState.activeOverlay, uiState.isEditMode) {
+                        .pointerInput(uiState.activeOverlay, uiState.isEditMode, uiState.settings.swipeDownAction) {
                             if (uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
                                 var pulled = 0f
                                 detectVerticalDragGestures(
@@ -314,7 +352,7 @@ fun LauncherRootScreen(
                                     onVerticalDrag = { _, dragAmount ->
                                         pulled += dragAmount
                                         if (pulled > 36f) {
-                                            viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                                            handleSwipeDownNotificationCenter()
                                             pulled = 0f
                                         }
                                     }

@@ -16,8 +16,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -28,15 +34,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileEffectMode
 import com.example.domain.model.LiveTileSpeed
+import com.example.domain.model.SwipeDownAction
 import com.example.domain.model.ThemeMode
+import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
+import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
+import java.util.Locale
 
 private data class WeatherCityPreset(val name: String, val lat: Double, val lon: Double)
 
@@ -67,7 +81,11 @@ fun SettingsSubcategoryContent(
     onOpenPinWebsiteModal: () -> Unit,
     onExportBackup: () -> Unit,
     onOpenImportModal: () -> Unit,
-    onResetLayout: () -> Unit
+    onResetLayout: () -> Unit,
+    tiles: List<TileItem> = emptyList(),
+    onOpenColorsSubcategory: () -> Unit = {},
+    onCustomizeTile: (String) -> Unit = {},
+    onResetAllTileColors: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -87,45 +105,62 @@ fun SettingsSubcategoryContent(
 
                 MetroToggleRow(
                     title = "Show background picture on Start",
-                    subtitle = "Display wallpaper behind translucent Start tiles",
+                    subtitle = "Use Android wallpaper or a custom photo on Start",
                     checked = settings.showBackgroundPicture,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(showBackgroundPicture = enabled) } }
                 )
 
                 Text(
-                    text = "Background preset",
+                    text = "Background source",
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(
-                        WallpaperMode.BUILTIN_HERO to "Hero",
-                        WallpaperMode.BUILTIN_AURORA to "Aurora",
-                        WallpaperMode.BUILTIN_SUNSET to "Sunset",
-                        WallpaperMode.NONE to "None"
-                    ).forEach { (mode, label) ->
-                        val selected = settings.wallpaperMode == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                                .clickable {
-                                    onUpdateSettings {
-                                        it.copy(
-                                            wallpaperMode = mode,
-                                            showBackgroundPicture = mode != WallpaperMode.NONE
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    val presetRows = listOf(
+                        listOf(
+                            WallpaperMode.SYSTEM_WALLPAPER to "Android Wallpaper",
+                            WallpaperMode.BUILTIN_HERO to "Hero"
+                        ),
+                        listOf(
+                            WallpaperMode.BUILTIN_AURORA to "Aurora",
+                            WallpaperMode.BUILTIN_SUNSET to "Sunset",
+                            WallpaperMode.NONE to "None"
+                        )
+                    )
+                    presetRows.forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowItems.forEach { (mode, label) ->
+                                val selected = settings.wallpaperMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                                        .border(
+                                            1.dp,
+                                            if (selected) accent else MaterialTheme.colorScheme.outline,
+                                            RectangleShape
                                         )
-                                    }
+                                        .clickable {
+                                            onUpdateSettings {
+                                                it.copy(
+                                                    wallpaperMode = mode,
+                                                    showBackgroundPicture = mode != WallpaperMode.NONE
+                                                )
+                                            }
+                                        }
+                                        .padding(vertical = 13.dp, horizontal = 6.dp)
+                                        .testTag("setting_wallpaper_${mode.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
                                 }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                fontSize = 12.sp
-                            )
+                            }
                         }
                     }
                 }
@@ -136,6 +171,65 @@ fun SettingsSubcategoryContent(
                     onClick = onPickWallpaper,
                     testTag = "setting_pick_wallpaper"
                 )
+
+                Text(
+                    text = "Background display mode",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = settings.backgroundDisplayMode.description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    BackgroundDisplayMode.entries.forEach { mode ->
+                        val selected = settings.backgroundDisplayMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else MaterialTheme.colorScheme.outline,
+                                    RectangleShape
+                                )
+                                .clickable {
+                                    onUpdateSettings { current ->
+                                        val nextWallpaper = if (current.wallpaperMode == WallpaperMode.NONE) {
+                                            WallpaperMode.SYSTEM_WALLPAPER
+                                        } else {
+                                            current.wallpaperMode
+                                        }
+                                        val nextOpacity = if (mode == BackgroundDisplayMode.TILES_ONLY && current.tileOpacity > 0.84f) {
+                                            0.68f
+                                        } else {
+                                            current.tileOpacity
+                                        }
+                                        current.copy(
+                                            backgroundDisplayMode = mode,
+                                            wallpaperMode = nextWallpaper,
+                                            showBackgroundPicture = true,
+                                            transparentTiles = if (mode == BackgroundDisplayMode.TILES_ONLY) true else current.transparentTiles,
+                                            tileOpacity = nextOpacity
+                                        )
+                                    }
+                                }
+                                .padding(vertical = 13.dp, horizontal = 8.dp)
+                                .testTag("setting_bg_display_${mode.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
@@ -174,6 +268,15 @@ fun SettingsSubcategoryContent(
                     checked = settings.monochromeIcons,
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeIcons = enabled) } }
                 )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                MetroFlatButton(
+                    label = stringResource(R.string.accent_color_open_colors),
+                    accent = accent,
+                    onClick = onOpenColorsSubcategory,
+                    testTag = "setting_open_colors"
+                )
             }
 
             SettingsSubcategory.COLORS_THEME -> {
@@ -207,7 +310,7 @@ fun SettingsSubcategoryContent(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Text(
-                    text = "Choose your accent color",
+                    text = stringResource(R.string.accent_color_section_title),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -218,9 +321,97 @@ fun SettingsSubcategoryContent(
                     onSelectColor = { hex -> onUpdateSettings { it.copy(accentColorHex = hex) } },
                     showLivePreview = true,
                     showGroupFilters = true,
+                    showCustomColorPicker = true,
                     compactColumns = 6,
                     allowSystemAccentReset = false
                 )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                val allTilesFlat = tiles + tiles.flatMap { it.folderChildren }
+                val customColorCount = allTilesFlat.count { it.customColorHex != null }
+
+                Text(
+                    text = stringResource(R.string.accent_color_tile_colors_title),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.accent_color_tile_colors_desc),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+
+                val resetLabel = if (customColorCount > 0) {
+                    "${stringResource(R.string.accent_color_reset_all_tiles)} ($customColorCount)"
+                } else {
+                    stringResource(R.string.accent_color_reset_all_tiles)
+                }
+                MetroFlatButton(
+                    label = resetLabel,
+                    accent = accent,
+                    onClick = onResetAllTileColors,
+                    testTag = "setting_reset_all_tile_colors"
+                )
+
+                if (tiles.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        tiles.forEach { tile ->
+                            val swatchHex = tile.customColorHex ?: settings.accentColorHex
+                            val swatchColor = Color(swatchHex)
+                            val customHexText = tile.customColorHex?.let { hex ->
+                                val named = WindowsAccentPalette.findByHex(hex)?.name
+                                val formattedHex = String.format(Locale.US, "#%06X", hex and 0xFFFFFFL)
+                                if (named != null) "Custom · $named ($formattedHex)" else "Custom · $formattedHex"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RectangleShape)
+                                    .clickable { onCustomizeTile(tile.id) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("setting_tile_color_${tile.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .background(swatchColor, RectangleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tile.label,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = customHexText ?: stringResource(R.string.accent_color_using_accent),
+                                        color = if (customHexText != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             SettingsSubcategory.DISPLAY_BARS -> {
@@ -495,6 +686,47 @@ fun SettingsSubcategoryContent(
             }
 
             SettingsSubcategory.GESTURES_LOCK -> {
+                Text(
+                    text = "Swipe down from top",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = settings.swipeDownAction.description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    SwipeDownAction.entries.forEach { action ->
+                        val selected = settings.swipeDownAction == action
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else MaterialTheme.colorScheme.outline,
+                                    RectangleShape
+                                )
+                                .clickable { onUpdateSettings { it.copy(swipeDownAction = action) } }
+                                .padding(horizontal = 14.dp, vertical = 13.dp)
+                                .testTag("setting_swipe_down_${action.name.lowercase()}"),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = action.label,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
                 MetroToggleRow(
                     title = "Double-tap empty Start space to lock",
                     subtitle = "Uses Android 9+ Accessibility GLOBAL_ACTION_LOCK_SCREEN so fingerprint & face unlock remain enabled",
@@ -662,11 +894,13 @@ internal fun MetroFlatButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
             .border(1.dp, accent.copy(alpha = 0.7f), RectangleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp)
-            .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it }
+            .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
+        contentAlignment = Alignment.CenterStart
     ) {
         Text(
             text = label,

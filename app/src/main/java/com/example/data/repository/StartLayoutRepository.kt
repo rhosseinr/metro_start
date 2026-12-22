@@ -10,6 +10,7 @@ import com.example.domain.engine.TilePackingEngine
 import com.example.domain.model.AppEntry
 import com.example.domain.model.BackupFolder
 import com.example.domain.model.BackupTile
+import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.StartLayoutBackup
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
@@ -191,6 +192,19 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(updated)
     }
 
+    suspend fun reorderFolderChild(folderId: String, childTileId: String, targetIndex: Int) {
+        val current = startItemsFlow.first()
+        val settings = settingsStore.settingsFlow.first()
+        val updated = TilePackingEngine.reorderFolderChild(
+            items = current,
+            folderId = folderId,
+            childTileId = childTileId,
+            targetIndex = targetIndex,
+            unitColumns = settings.unitColumns
+        )
+        persistPackedLayout(updated)
+    }
+
     suspend fun renameTileOrFolder(id: String, newLabel: String) {
         val trimmed = newLabel.trim()
         if (trimmed.isEmpty()) return
@@ -213,7 +227,9 @@ class StartLayoutRepository @Inject constructor(
         id: String,
         customColorHex: Long?,
         liveTileEnabled: Boolean,
-        label: String
+        label: String,
+        folderPreviewStyle: FolderPreviewStyle? = null,
+        folderPreviewUseChildColors: Boolean? = null
     ) {
         val current = startItemsFlow.first()
         val updated = current.map { item ->
@@ -221,7 +237,17 @@ class StartLayoutRepository @Inject constructor(
                 item.id == id -> item.copy(
                     customColorHex = customColorHex,
                     liveTileEnabled = liveTileEnabled,
-                    label = label.trim().ifEmpty { item.label }
+                    label = label.trim().ifEmpty { item.label },
+                    folderPreviewStyle = if (item.isFolder && folderPreviewStyle != null) {
+                        folderPreviewStyle
+                    } else {
+                        item.folderPreviewStyle
+                    },
+                    folderPreviewUseChildColors = if (item.isFolder && folderPreviewUseChildColors != null) {
+                        folderPreviewUseChildColors
+                    } else {
+                        item.folderPreviewUseChildColors
+                    }
                 )
                 item.isFolder && item.folderChildren.any { it.id == id } -> item.copy(
                     folderChildren = item.folderChildren.map { child ->
@@ -242,6 +268,21 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(updated)
     }
 
+    suspend fun clearAllCustomTileColors() {
+        val current = startItemsFlow.first()
+        val updated = current.map { item ->
+            if (item.isFolder) {
+                item.copy(
+                    customColorHex = null,
+                    folderChildren = item.folderChildren.map { it.copy(customColorHex = null) }
+                )
+            } else {
+                item.copy(customColorHex = null)
+            }
+        }
+        persistPackedLayout(updated)
+    }
+
     suspend fun exportLayoutJson(): String {
         val settings = settingsStore.settingsFlow.first()
         val folders = folderDao.getAllFoldersOnce().map {
@@ -250,7 +291,10 @@ class StartLayoutRepository @Inject constructor(
                 title = it.title,
                 size = runCatching { TileSize.valueOf(it.size) }.getOrDefault(TileSize.MEDIUM),
                 sortOrder = it.sortOrder,
-                customColorHex = it.customColorHex
+                customColorHex = it.customColorHex,
+                previewStyle = runCatching { FolderPreviewStyle.valueOf(it.previewStyle) }
+                    .getOrDefault(FolderPreviewStyle.GRID_2X2),
+                previewUseChildColors = it.previewUseChildColors
             )
         }
         val tiles = tileDao.getAllTilesOnce().map {
@@ -321,6 +365,8 @@ class StartLayoutRepository @Inject constructor(
                 tileType = TileType.FOLDER,
                 customColorHex = f.customColorHex,
                 sortOrder = f.sortOrder,
+                folderPreviewStyle = f.previewStyle,
+                folderPreviewUseChildColors = f.previewUseChildColors,
                 folderChildren = tilesByFolder[f.id].orEmpty().map { c ->
                     TileItem(
                         id = c.id,

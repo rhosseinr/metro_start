@@ -27,7 +27,10 @@ object AppModule {
             context,
             MetroDatabase::class.java,
             "metro_start.db"
-        ).fallbackToDestructiveMigration(dropAllTables = true).build()
+        )
+            .addMigrations(MetroDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
     }
 
     @Provides

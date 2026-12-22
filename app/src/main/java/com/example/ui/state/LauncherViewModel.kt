@@ -13,6 +13,7 @@ import com.example.domain.engine.FuzzyAppSearchEngine
 import com.example.domain.engine.GroupedAppList
 import com.example.domain.engine.LiveTileScheduler
 import com.example.domain.model.AppEntry
+import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.NotificationGroup
@@ -384,16 +385,43 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    fun reorderFolderChild(folderId: String, childTileId: String, targetIndex: Int) {
+        viewModelScope.launch {
+            startLayoutRepository.reorderFolderChild(folderId, childTileId, targetIndex)
+        }
+    }
+
     fun renameTileOrFolder(id: String, newLabel: String) {
         viewModelScope.launch {
             startLayoutRepository.renameTileOrFolder(id, newLabel)
         }
     }
 
-    fun saveTileCustomization(id: String, label: String, customColorHex: Long?, liveTileEnabled: Boolean) {
+    fun saveTileCustomization(
+        id: String,
+        label: String,
+        customColorHex: Long?,
+        liveTileEnabled: Boolean,
+        folderPreviewStyle: FolderPreviewStyle? = null,
+        folderPreviewUseChildColors: Boolean? = null
+    ) {
         viewModelScope.launch {
-            startLayoutRepository.updateTileCustomization(id, customColorHex, liveTileEnabled, label)
+            startLayoutRepository.updateTileCustomization(
+                id = id,
+                customColorHex = customColorHex,
+                liveTileEnabled = liveTileEnabled,
+                label = label,
+                folderPreviewStyle = folderPreviewStyle,
+                folderPreviewUseChildColors = folderPreviewUseChildColors
+            )
             closeTileCustomization()
+        }
+    }
+
+    fun resetAllTileColors() {
+        viewModelScope.launch {
+            startLayoutRepository.clearAllCustomTileColors()
+            showBanner("All tiles now use the selected accent color")
         }
     }
 

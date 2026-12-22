@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,12 +53,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,16 +68,16 @@ import com.example.data.icon.TileIconCache
 import com.example.domain.engine.GroupedAppList
 import com.example.domain.engine.JumpListKey
 import com.example.domain.model.AppEntry
+import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.LauncherSettings
-import com.example.ui.components.AppListQuickSearchBar
-import com.example.ui.components.buildHighlightedAppLabel
+import com.example.domain.model.WallpaperMode
 import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
 import kotlinx.coroutines.launch
 
 /**
  * Windows 10 Mobile All Apps screen:
- * - Top quick search bar with live fuzzy/prefix filtering, match highlighting & Jump List button
+ * - Clean header with Back arrow, "All apps" title, and "#A" Jump List button
  * - Optional "Recently added" section at top
  * - Alphabetical list with crisp accent-bordered square letter headers (Latin, Persian/Arabic, Cyrillic)
  * - Full-screen Jump List grid on tapping "#A" or any letter header
@@ -87,12 +87,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun AllAppsScreen(
     groupedApps: GroupedAppList,
-    filteredApps: List<AppEntry>,
     recentlyAddedApps: List<AppEntry>,
-    searchQuery: String,
     settings: LauncherSettings,
     iconCache: TileIconCache,
-    onSearchQueryChange: (String) -> Unit,
     onAppClick: (AppEntry) -> Unit,
     onPinToStart: (AppEntry) -> Unit,
     onAppInfo: (AppEntry) -> Unit,
@@ -102,24 +99,14 @@ fun AllAppsScreen(
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
     var showJumpList by remember { mutableStateOf(false) }
     var contextMenuApp by remember { mutableStateOf<AppEntry?>(null) }
     val accent = Color(settings.accentColorHex)
 
-    // Always snap back to top when filtering so best matches appear directly under the search bar
-    LaunchedEffect(searchQuery) {
-        listState.scrollToItem(0)
-    }
-
-    BackHandler(enabled = contextMenuApp != null || showJumpList || searchQuery.isNotEmpty()) {
+    BackHandler(enabled = contextMenuApp != null || showJumpList) {
         when {
             contextMenuApp != null -> contextMenuApp = null
             showJumpList -> showJumpList = false
-            searchQuery.isNotEmpty() -> {
-                onSearchQueryChange("")
-                focusManager.clearFocus()
-            }
         }
     }
 
@@ -138,32 +125,56 @@ fun AllAppsScreen(
     }
 
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
+    val hasActiveBackground = settings.showBackgroundPicture &&
+        !settings.performanceMode &&
+        settings.wallpaperMode != WallpaperMode.NONE
+    val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
+    val scrimColor = if (hasActiveBackground) {
+        MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
-            .metroTopBarPadding(
-                useWindowsStatusBar = settings.showWindowsStatusBar,
-                windowsStatusBarHeight = windowsStatusBarHeight
-            )
-            .navigationBarsPadding()
-            .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp)
-            .imePadding()
+            .background(if (useSystemWallpaper) Color.Transparent else MaterialTheme.colorScheme.background)
             .testTag("all_apps_screen")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Subtle top row with back-to-Start arrow
+        if (hasActiveBackground && !useSystemWallpaper) {
+            StartWallpaperLayer(
+                settings = settings,
+                parallaxOffsetY = 0f
+            )
+        }
+
+        // Dim theme scrim so app list icons & labels remain crisp over the wallpaper
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .metroTopBarPadding(
+                    useWindowsStatusBar = settings.showWindowsStatusBar,
+                    windowsStatusBarHeight = windowsStatusBarHeight
+                )
+                .navigationBarsPadding()
+                .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp)
+                .imePadding()
+        ) {
+            // Clean header row: back-to-Start arrow, "All apps" title, and "#A" Jump List shortcut
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        onBackToStart()
-                    },
+                    onClick = onBackToStart,
                     modifier = Modifier.testTag("all_apps_back_button")
                 ) {
                     Icon(
@@ -176,36 +187,37 @@ fun AllAppsScreen(
                     text = stringResource(R.string.all_apps),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.Light
+                    fontWeight = FontWeight.Light,
+                    modifier = Modifier.weight(1f)
                 )
+                val jumpDesc = stringResource(R.string.jump_list_open)
+                Box(
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(48.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
+                            shape = RectangleShape
+                        )
+                        .border(1.dp, accent, RectangleShape)
+                        .semantics { contentDescription = jumpDesc }
+                        .clickable(role = Role.Button) { showJumpList = true }
+                        .testTag("all_apps_jump_list_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "#A",
+                        color = accent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
 
-            // Top Windows 10 Mobile Quick Search Bar + Jump List shortcut
-            AppListQuickSearchBar(
-                query = searchQuery,
-                matchCount = if (searchQuery.isNotBlank()) filteredApps.size else 0,
-                accent = accent,
-                onQueryChange = onSearchQueryChange,
-                onSubmitSearch = {
-                    focusManager.clearFocus()
-                    if (searchQuery.isNotBlank() && filteredApps.isNotEmpty()) {
-                        onAppClick(filteredApps.first())
-                    }
-                },
-                onClear = {
-                    onSearchQueryChange("")
-                    focusManager.clearFocus()
-                },
-                onOpenJumpList = {
-                    focusManager.clearFocus()
-                    showJumpList = true
-                }
-            )
-
-            Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
 
-            // Main app list (either ranked search results or alphabetical grouped list)
+            // Main alphabetical grouped app list
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -217,135 +229,76 @@ fun AllAppsScreen(
             ) {
                 item(key = "top_pad") { Spacer(Modifier.height(4.dp)) }
 
-                if (searchQuery.isNotBlank()) {
-                    if (filteredApps.isEmpty()) {
-                        item(key = "no_results") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 40.dp, horizontal = 16.dp)
-                                    .testTag("all_apps_empty_search"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = null,
-                                    tint = accent.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.search_no_results, searchQuery),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = stringResource(R.string.search_empty_hint),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .border(1.5.dp, accent, RectangleShape)
-                                        .clickable {
-                                            onSearchQueryChange("")
-                                            focusManager.clearFocus()
-                                        }
-                                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                                        .testTag("all_apps_empty_clear_button"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.clear_search),
-                                        color = accent,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        items(filteredApps, key = { "search_${it.componentKey}" }) { app ->
-                            AppListRow(
-                                app = app,
-                                accent = accent,
-                                monochrome = settings.monochromeIcons,
-                                iconCache = iconCache,
-                                highlightQuery = searchQuery,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onAppClick(app)
-                                },
-                                onLongClick = { contextMenuApp = app }
-                            )
-                        }
+                // Optional "Recently added" section
+                if (settings.showRecentlyAdded && recentlyAddedApps.isNotEmpty()) {
+                    item(key = "header_recent") {
+                        Text(
+                            text = stringResource(R.string.recently_added),
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                        )
                     }
-                } else {
-                    // Optional "Recently added" section
-                    if (settings.showRecentlyAdded && recentlyAddedApps.isNotEmpty()) {
-                        item(key = "header_recent") {
-                            Text(
-                                text = stringResource(R.string.recently_added),
-                                color = accent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                            )
-                        }
-                        items(recentlyAddedApps, key = { "recent_${it.componentKey}" }) { app ->
-                            AppListRow(
-                                app = app,
-                                accent = accent,
-                                monochrome = settings.monochromeIcons,
-                                iconCache = iconCache,
-                                onClick = { onAppClick(app) },
-                                onLongClick = { contextMenuApp = app }
-                            )
-                        }
+                    items(recentlyAddedApps, key = { "recent_${it.componentKey}" }) { app ->
+                        AppListRow(
+                            app = app,
+                            accent = accent,
+                            monochrome = settings.monochromeIcons,
+                            iconCache = iconCache,
+                            onClick = { onAppClick(app) },
+                            onLongClick = { contextMenuApp = app }
+                        )
                     }
+                }
 
-                    // Alphabetical grouped sections
-                    groupedApps.sections.forEach { section ->
-                        stickyHeader(key = "header_${section.header}") {
+                // Alphabetical grouped sections
+                groupedApps.sections.forEach { section ->
+                    stickyHeader(key = "header_${section.header}") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (hasActiveBackground) Color.Transparent else MaterialTheme.colorScheme.background
+                                )
+                                .padding(vertical = 4.dp)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .border(1.5.dp, accent, RectangleShape)
-                                        .clickable { showJumpList = true }
-                                        .testTag("letter_header_${section.header}"),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = section.header,
-                                        color = accent,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        modifier = Modifier.padding(start = 8.dp)
+                                    .size(48.dp)
+                                    .background(
+                                        if (hasActiveBackground) {
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                        RectangleShape
                                     )
-                                }
+                                    .border(1.5.dp, accent, RectangleShape)
+                                    .clickable { showJumpList = true }
+                                    .testTag("letter_header_${section.header}"),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = section.header,
+                                    color = accent,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    modifier = Modifier.padding(start = 10.dp)
+                                )
                             }
                         }
+                    }
 
-                        items(section.apps, key = { it.componentKey }) { app ->
-                            AppListRow(
-                                app = app,
-                                accent = accent,
-                                monochrome = settings.monochromeIcons,
-                                iconCache = iconCache,
-                                onClick = { onAppClick(app) },
-                                onLongClick = { contextMenuApp = app }
-                            )
-                        }
+                    items(section.apps, key = { it.componentKey }) { app ->
+                        AppListRow(
+                            app = app,
+                            accent = accent,
+                            monochrome = settings.monochromeIcons,
+                            iconCache = iconCache,
+                            onClick = { onAppClick(app) },
+                            onLongClick = { contextMenuApp = app }
+                        )
                     }
                 }
 
@@ -452,7 +405,6 @@ private fun AppListRow(
     accent: Color,
     monochrome: Boolean,
     iconCache: TileIconCache,
-    highlightQuery: String = "",
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -465,10 +417,6 @@ private fun AppListRow(
         if (bitmap == null) {
             bitmap = iconCache.getOrLoadIcon(app.packageName, app.className, monochrome, 84)
         }
-    }
-
-    val displayedLabel = remember(app.label, highlightQuery, accent) {
-        buildHighlightedAppLabel(app.label, highlightQuery, accent)
     }
 
     Row(
@@ -512,7 +460,7 @@ private fun AppListRow(
         Spacer(Modifier.width(14.dp))
 
         Text(
-            text = displayedLabel,
+            text = app.label,
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 16.sp,
             fontWeight = FontWeight.Normal,

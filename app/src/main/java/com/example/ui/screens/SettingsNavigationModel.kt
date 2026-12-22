@@ -114,9 +114,9 @@ enum class SettingsSubcategory(
     START_LAYOUT(
         category = SettingsCategory.PERSONALIZATION,
         title = "Start",
-        description = "More tiles, background picture, transparency, parallax, icons",
+        description = "More tiles, Android wallpaper, tiles-only or full background, transparency",
         icon = Icons.Outlined.GridView,
-        searchKeywords = listOf("columns", "more tiles", "background", "wallpaper", "transparent", "opacity", "parallax", "monochrome", "icons")
+        searchKeywords = listOf("columns", "more tiles", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
     ),
     COLORS_THEME(
         category = SettingsCategory.PERSONALIZATION,
@@ -169,9 +169,9 @@ enum class SettingsSubcategory(
     GESTURES_LOCK(
         category = SettingsCategory.GESTURES,
         title = "Gestures & lock",
-        description = "Double-tap empty Start space to lock screen",
+        description = "Swipe down for notification center, double-tap empty Start space to lock",
         icon = Icons.Outlined.Lock,
-        searchKeywords = listOf("double tap", "lock", "gesture", "accessibility")
+        searchKeywords = listOf("swipe down", "notification center", "shade", "action center", "double tap", "lock", "gesture", "accessibility")
     ),
     DEFAULT_HOME(
         category = SettingsCategory.GESTURES,

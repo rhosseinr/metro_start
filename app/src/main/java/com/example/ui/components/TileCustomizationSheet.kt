@@ -7,13 +7,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,33 +36,55 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.icon.TileIconCache
+import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 
 /**
- * Per-tile Windows 10 Mobile customization dialog:
- * rename, per-tile custom color override, resize, live tile toggle, unpin, app info, uninstall.
+ * Per-tile and per-folder Windows 10 Mobile customization dialog:
+ * rename, resize, folder tile grid preview customization + live preview,
+ * custom color override, live tile toggle, unpin, app info, uninstall.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TileCustomizationDialog(
     tile: TileItem,
     unitColumns: Int,
     accentColorHex: Long,
-    onSave: (label: String, customColorHex: Long?, liveTileEnabled: Boolean) -> Unit,
+    onSave: (
+        label: String,
+        customColorHex: Long?,
+        liveTileEnabled: Boolean,
+        folderPreviewStyle: FolderPreviewStyle?,
+        folderPreviewUseChildColors: Boolean?
+    ) -> Unit,
     onResize: (TileSize) -> Unit,
     onUnpin: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    iconCache: TileIconCache? = null,
+    monochromeIcons: Boolean = true,
+    hideLabelsOnSmallTiles: Boolean = false
 ) {
     var label by remember(tile.id) { mutableStateOf(tile.label) }
     var selectedColor by remember(tile.id) { mutableStateOf(tile.customColorHex) }
     var liveEnabled by remember(tile.id) { mutableStateOf(tile.liveTileEnabled) }
+    var previewStyle by remember(tile.id) { mutableStateOf(tile.folderPreviewStyle) }
+    var useChildColors by remember(tile.id) { mutableStateOf(tile.folderPreviewUseChildColors) }
+
     val accent = Color(accentColorHex)
+    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF111111) else Color.White
+    val previewBg = Color(selectedColor ?: accentColorHex)
 
     BackHandler(onBack = onDismiss)
 
@@ -82,7 +109,11 @@ fun TileCustomizationDialog(
                 .testTag("tile_customization_dialog")
         ) {
             Text(
-                text = "CUSTOMIZE TILE",
+                text = if (tile.isFolder) {
+                    stringResource(R.string.customize_folder_title)
+                } else {
+                    "CUSTOMIZE TILE"
+                },
                 color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -92,7 +123,15 @@ fun TileCustomizationDialog(
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
-                label = { Text("Tile name") },
+                label = {
+                    Text(
+                        if (tile.isFolder) {
+                            stringResource(R.string.folder_name_field_label)
+                        } else {
+                            "Tile name"
+                        }
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -111,24 +150,165 @@ fun TileCustomizationDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainer)
+                            .heightIn(min = 48.dp)
+                            .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable { onResize(sz) }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 10.dp)
+                            .testTag("customize_size_${sz.name.lowercase()}"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = sz.displayName,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 12.sp
+                            color = if (active) onAccent else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
                 }
             }
 
-            if (!tile.isFolder) {
+            if (tile.isFolder) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = stringResource(R.string.folder_preview_section_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+
+                // Live Start tile preview card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val previewBoxSize = if (tile.size == TileSize.SMALL) 64.dp else 104.dp
+                    Box(
+                        modifier = Modifier
+                            .size(previewBoxSize)
+                            .background(previewBg, RectangleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), RectangleShape)
+                            .testTag("folder_live_preview_tile")
+                    ) {
+                        FolderTilePreviewContent(
+                            tile = tile,
+                            monochromeIcons = monochromeIcons,
+                            hideLabelsOnSmallTiles = hideLabelsOnSmallTiles,
+                            accentColorHex = accentColorHex,
+                            iconCache = iconCache,
+                            previewStyleOverride = previewStyle,
+                            useChildColorsOverride = useChildColors,
+                            labelOverride = label.ifBlank { tile.label }
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = stringResource(R.string.folder_preview_live_label),
+                            color = accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp
+                        )
+                        Text(
+                            text = previewStyle.displayName,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = previewStyle.description,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Preview Style chips
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FolderPreviewStyle.entries.forEach { style ->
+                        val active = style == previewStyle
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .background(
+                                    if (active) accent else MaterialTheme.colorScheme.surfaceContainer,
+                                    RectangleShape
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) accent else MaterialTheme.colorScheme.outline,
+                                    RectangleShape
+                                )
+                                .clickable { previewStyle = style }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("folder_preview_style_${style.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = style.displayName,
+                                color = if (active) onAccent else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Show child tile colors inside preview toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { useChildColors = !useChildColors }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = stringResource(R.string.folder_preview_child_colors_title),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = stringResource(R.string.folder_preview_child_colors_desc),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Switch(
+                        checked = useChildColors,
+                        onCheckedChange = { useChildColors = it },
+                        modifier = Modifier.testTag("folder_preview_child_colors_toggle")
+                    )
+                }
+            } else {
                 Spacer(Modifier.height(14.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { liveEnabled = !liveEnabled },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -150,14 +330,20 @@ fun TileCustomizationDialog(
 
             Spacer(Modifier.height(14.dp))
 
-            // Per-tile color override using the unified Windows 10 Mobile 48-color palette
-            Text("Tile color", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            // Per-tile / per-folder color override using the unified Windows 10 Mobile 48-color palette
+            Text(
+                text = if (tile.isFolder) "Folder color" else "Tile color",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.height(8.dp))
             AccentColorPalettePicker(
                 selectedColorHex = selectedColor,
                 onSelectColor = { selectedColor = it },
                 showLivePreview = false,
                 showGroupFilters = true,
+                showCustomColorPicker = true,
                 compactColumns = 6,
                 allowSystemAccentReset = true,
                 systemAccentHex = accentColorHex,
@@ -177,7 +363,8 @@ fun TileCustomizationDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .heightIn(min = 48.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable { onAppInfo(); onDismiss() }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -187,7 +374,8 @@ fun TileCustomizationDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .heightIn(min = 48.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable { onUninstall(); onDismiss() }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -198,7 +386,8 @@ fun TileCustomizationDialog(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .heightIn(min = 48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                         .clickable { onUnpin(); onDismiss() }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
@@ -215,19 +404,31 @@ fun TileCustomizationDialog(
             ) {
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
                 Box(
                     modifier = Modifier
-                        .background(accent)
-                        .clickable { onSave(label, selectedColor, liveEnabled) }
+                        .heightIn(min = 48.dp)
+                        .background(accent, RectangleShape)
+                        .clickable {
+                            onSave(
+                                label,
+                                selectedColor,
+                                liveEnabled,
+                                if (tile.isFolder) previewStyle else null,
+                                if (tile.isFolder) useChildColors else null
+                            )
+                        }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("tile_customize_save")
+                        .testTag("tile_customize_save"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Save", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Save", color = onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

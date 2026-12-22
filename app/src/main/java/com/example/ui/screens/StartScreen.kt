@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,16 +32,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,19 +53,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -68,6 +85,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.icon.TileIconCache
 import com.example.domain.engine.TilePackingEngine
+import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.TileItem
@@ -83,6 +101,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private class MaskTrackers {
+    val maskX = mutableFloatStateOf(0f)
+    val maskY = mutableFloatStateOf(0f)
+    val gridX = mutableFloatStateOf(0f)
+    val gridYNoScroll = mutableFloatStateOf(0f)
+    val gridWidth = mutableFloatStateOf(0f)
+}
+
+private data class TileCutoutEntry(
+    val id: String,
+    val widthPx: Float,
+    val heightPx: Float,
+    val baseOffsetX: Int,
+    val baseOffsetY: Int,
+    val animatedOffset: State<IntOffset>
+)
 
 /**
  * Windows 10 Mobile Start Screen:
@@ -113,26 +148,34 @@ fun StartScreen(
     onMoveTile: (String, Int, Int) -> Unit,
     onDropIntoFolder: (String, String) -> Unit,
     onRemoveFromFolder: (String, String) -> Unit,
+    onReorderFolderChild: (String, String, Int) -> Unit,
     onRenameFolder: (String, String) -> Unit,
     onCollapseFolder: () -> Unit,
     onCustomizeTile: (String) -> Unit,
     onOpenAllApps: () -> Unit,
-    onOpenActionCenter: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onSwipeDownNotificationCenter: () -> Unit,
     onDoubleTapEmptySpace: () -> Unit,
     onVisibleTilesChanged: (Set<String>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
+    val themeBackgroundColor = MaterialTheme.colorScheme.background
+    val accentColor = Color(settings.accentColorHex)
 
     var draggingTileId by remember { mutableStateOf<String?>(null) }
     var dragDeltaX by remember { mutableFloatStateOf(0f) }
     var dragDeltaY by remember { mutableFloatStateOf(0f) }
     var hoverFolderTargetId by remember { mutableStateOf<String?>(null) }
     var resizeTargetTile by remember { mutableStateOf<TileItem?>(null) }
+    var pullDownPx by remember { mutableFloatStateOf(0f) }
+    var pullTriggered by remember { mutableStateOf(false) }
+    var measuredFolderTrayHeightPx by remember(expandedFolderId) { mutableIntStateOf(0) }
+
+    val maskTrackers = remember { MaskTrackers() }
+    val tileCutouts = remember { mutableStateMapOf<String, TileCutoutEntry>() }
 
     BackHandler(enabled = resizeTargetTile != null) {
         resizeTargetTile = null
@@ -142,10 +185,63 @@ fun StartScreen(
         tiles.firstOrNull { it.id == expandedFolderId && it.isFolder }
     }
 
+    val hasActiveBackground = settings.showBackgroundPicture &&
+        !settings.performanceMode &&
+        settings.wallpaperMode != WallpaperMode.NONE
+    val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
+    val isTilesOnlyMode = hasActiveBackground && settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
+    val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
+
+    val pullTriggerPx = with(density) { 58.dp.toPx() }
+    val swipeDownEnabled = !isEditMode && expandedFolderId == null && resizeTargetTile == null
+
+    val pullDownNestedScroll = remember(swipeDownEnabled, pullTriggerPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!swipeDownEnabled) return Offset.Zero
+                if (pullDownPx > 0f && available.y < 0f && source == NestedScrollSource.UserInput) {
+                    val consumedY = available.y.coerceAtLeast(-pullDownPx)
+                    pullDownPx = (pullDownPx + consumedY).coerceAtLeast(0f)
+                    if (pullDownPx == 0f) pullTriggered = false
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (!swipeDownEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (scrollState.value == 0 && available.y > 0f && !pullTriggered) {
+                    pullDownPx = (pullDownPx + available.y * 0.65f).coerceAtMost(pullTriggerPx * 1.4f)
+                    if (pullDownPx >= pullTriggerPx) {
+                        pullTriggered = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        pullDownPx = 0f
+                        onSwipeDownNotificationCenter()
+                    }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!pullTriggered && pullDownPx >= pullTriggerPx * 0.62f && swipeDownEnabled) {
+                    onSwipeDownNotificationCenter()
+                }
+                pullDownPx = 0f
+                pullTriggered = false
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (useSystemWallpaper) Color.Transparent else themeBackgroundColor)
             .clipToBounds()
             .pointerInput(isEditMode, expandedFolderId) {
                 detectTapGestures(
@@ -162,8 +258,8 @@ fun StartScreen(
             }
             .testTag("start_screen_root")
     ) {
-        // 1. Parallax Start Background Picture
-        if (settings.showBackgroundPicture && !settings.performanceMode && settings.wallpaperMode != WallpaperMode.NONE) {
+        // 1. Parallax Start Background Picture (system wallpaper renders behind transparent window directly)
+        if (hasActiveBackground && !useSystemWallpaper) {
             val parallaxShiftPx = if (settings.parallaxEnabled) {
                 -(scrollState.value * 0.28f).coerceAtMost(240f)
             } else {
@@ -175,8 +271,75 @@ fun StartScreen(
             )
         }
 
+        // 1b. Full-screen readability scrim OR Windows Phone 8.1 Tiles-Only cutout mask
+        if (hasActiveBackground) {
+            if (isTilesOnlyMode) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            maskTrackers.maskX.floatValue = pos.x
+                            maskTrackers.maskY.floatValue = pos.y
+                        }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .testTag("start_tiles_only_mask")
+                ) {
+                    drawRect(color = themeBackgroundColor)
+
+                    val gridLeft = maskTrackers.gridX.floatValue - maskTrackers.maskX.floatValue
+                    val gridTop = maskTrackers.gridYNoScroll.floatValue -
+                        maskTrackers.maskY.floatValue -
+                        scrollState.value
+                    val gridWidth = maskTrackers.gridWidth.floatValue
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val activeDragId = draggingTileId
+                    val dX = dragDeltaX
+                    val dY = dragDeltaY
+                    val baseScale = if (isEditMode) 0.92f else 1f
+
+                    tileCutouts.values.forEach { cutout ->
+                        val isDragged = activeDragId == cutout.id
+                        val rawOffset = if (isDragged) {
+                            IntOffset(
+                                x = cutout.baseOffsetX + dX.roundToInt(),
+                                y = cutout.baseOffsetY + dY.roundToInt()
+                            )
+                        } else {
+                            cutout.animatedOffset.value
+                        }
+                        val tileScale = if (isDragged) 0.97f else baseScale
+                        val rawX = if (isRtl && gridWidth > 0f) {
+                            gridWidth - rawOffset.x - cutout.widthPx
+                        } else {
+                            rawOffset.x.toFloat()
+                        }
+                        val scaledW = cutout.widthPx * tileScale
+                        val scaledH = cutout.heightPx * tileScale
+                        val left = gridLeft + rawX + (cutout.widthPx - scaledW) / 2f
+                        val top = gridTop + rawOffset.y + (cutout.heightPx - scaledH) / 2f
+
+                        drawRect(
+                            color = Color.Transparent,
+                            topLeft = Offset(left, top),
+                            size = Size(scaledW, scaledH),
+                            blendMode = BlendMode.Clear
+                        )
+                    }
+                }
+            } else {
+                // Subtle readability scrim so white labels stay sharp on bright full-screen wallpapers
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.22f))
+                )
+            }
+        }
+
         // 2. Main Scrollable Start Tile Grid
-        val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -185,7 +348,8 @@ fun StartScreen(
                     windowsStatusBarHeight = windowsStatusBarHeight
                 )
                 .navigationBarsPadding()
-                .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp),
+                .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp)
+                .nestedScroll(pullDownNestedScroll),
             contentAlignment = Alignment.TopCenter
         ) {
             val viewportHeightPx = with(density) { maxHeight.toPx() }
@@ -203,11 +367,15 @@ fun StartScreen(
             val totalRows = TilePackingEngine.totalRows(tiles).coerceAtLeast(6)
             val folderExtraHeightDp = if (expandedFolder != null) {
                 val childRows = ((expandedFolder.folderChildren.size + 2) / 3).coerceAtLeast(1)
-                (78 + childRows * 106).dp
+                (128 + childRows * 108).dp
             } else {
                 0.dp
             }
-            val folderExtraHeightPx = with(density) { folderExtraHeightDp.toPx() }
+            val folderExtraHeightPx = when {
+                expandedFolder == null -> 0f
+                measuredFolderTrayHeightPx > 0 -> (measuredFolderTrayHeightPx + with(density) { 10.dp.toPx() })
+                else -> with(density) { folderExtraHeightDp.toPx() }
+            }
             val expandedFolderAfterRow = expandedFolder?.let { it.row + it.size.rowSpan } ?: Int.MAX_VALUE
 
             // Auto-scroll when dragging near top or bottom viewport edge
@@ -247,6 +415,46 @@ fun StartScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = sideMarginDp)
             ) {
+                // Top "All apps" shortcut row at the top of the Start screen
+                val useLightChrome = hasActiveBackground && !isTilesOnlyMode
+                val headerFg = if (useLightChrome) Color.White else MaterialTheme.colorScheme.onBackground
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clickable(onClick = onOpenAllApps)
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .testTag("start_all_apps_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.all_apps),
+                            color = headerFg,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .border(1.5.dp, headerFg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = stringResource(R.string.all_apps),
+                                tint = headerFg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Edit Mode subtle top action strip
                 AnimatedVisibility(visible = isEditMode) {
                     Row(
@@ -289,6 +497,12 @@ fun StartScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(canvasHeightDp)
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            maskTrackers.gridX.floatValue = pos.x
+                            maskTrackers.gridYNoScroll.floatValue = pos.y + scrollState.value
+                            maskTrackers.gridWidth.floatValue = coords.size.width.toFloat()
+                        }
                         .testTag("start_tile_grid")
                 ) {
                     tiles.forEach { tile ->
@@ -296,6 +510,8 @@ fun StartScreen(
                             val isDragging = draggingTileId == tile.id
                             val tileWidthDp = cellSizeDp * tile.size.colSpan + gutterDp * (tile.size.colSpan - 1)
                             val tileHeightDp = cellSizeDp * tile.size.rowSpan + gutterDp * (tile.size.rowSpan - 1)
+                            val tileWidthPx = cellPx * tile.size.colSpan + gutterPx * (tile.size.colSpan - 1)
+                            val tileHeightPx = cellPx * tile.size.rowSpan + gutterPx * (tile.size.rowSpan - 1)
 
                             val shiftDownForFolderPx = if (expandedFolder != null && tile.row >= expandedFolderAfterRow) {
                                 folderExtraHeightPx.roundToInt()
@@ -306,7 +522,7 @@ fun StartScreen(
                             val baseOffsetX = (tile.col * stridePx).roundToInt()
                             val baseOffsetY = (tile.row * stridePx).roundToInt() + shiftDownForFolderPx
 
-                            val animatedOffset by animateIntOffsetAsState(
+                            val animatedOffsetState = animateIntOffsetAsState(
                                 targetValue = IntOffset(baseOffsetX, baseOffsetY),
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -314,6 +530,23 @@ fun StartScreen(
                                 ),
                                 label = "tilePos_${tile.id}"
                             )
+                            val animatedOffset = animatedOffsetState.value
+
+                            SideEffect {
+                                tileCutouts[tile.id] = TileCutoutEntry(
+                                    id = tile.id,
+                                    widthPx = tileWidthPx,
+                                    heightPx = tileHeightPx,
+                                    baseOffsetX = baseOffsetX,
+                                    baseOffsetY = baseOffsetY,
+                                    animatedOffset = animatedOffsetState
+                                )
+                            }
+                            DisposableEffect(tile.id) {
+                                onDispose {
+                                    tileCutouts.remove(tile.id)
+                                }
+                            }
 
                             val finalOffset = if (isDragging) {
                                 IntOffset(
@@ -419,11 +652,16 @@ fun StartScreen(
                             iconCache = iconCache,
                             widgetHost = widgetHost,
                             onRenameFolder = onRenameFolder,
+                            onReorderChild = onReorderFolderChild,
                             onChildTap = onTileTap,
                             onExtractChild = onRemoveFromFolder,
                             onUnpinChild = onUnpinTile,
                             onCustomizeChild = onCustomizeTile,
+                            onCustomizeFolder = onCustomizeTile,
                             onCollapse = onCollapseFolder,
+                            onHeightChanged = { measuredHeight ->
+                                measuredFolderTrayHeightPx = measuredHeight
+                            },
                             modifier = Modifier
                                 .offset { IntOffset(0, trayOffsetY) }
                                 .fillMaxWidth()
@@ -432,86 +670,31 @@ fun StartScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(20.dp))
+            }
+        }
 
-                // Authentic Windows 10 Mobile Start footer: Quick Action Center / Settings shortcuts + "All apps ->"
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .border(1.dp, Color.White.copy(alpha = 0.25f))
-                                .clickable(onClick = onOpenActionCenter)
-                                .testTag("start_action_center_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = "Open Action Center",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .border(1.dp, Color.White.copy(alpha = 0.25f))
-                                .clickable(onClick = onOpenSettings)
-                                .testTag("start_settings_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Open MetroStart Settings",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clickable(onClick = onOpenAllApps)
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
-                            .testTag("start_all_apps_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.all_apps),
-                            color = if (settings.showBackgroundPicture) Color.White else MaterialTheme.colorScheme.onBackground,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .border(
-                                    1.5.dp,
-                                    if (settings.showBackgroundPicture) Color.White else MaterialTheme.colorScheme.onBackground
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Go to All apps",
-                                tint = if (settings.showBackgroundPicture) Color.White else MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
+        // Tactile pull-down indicator bar when dragging downward to open notification center
+        val pullProgress = (pullDownPx / pullTriggerPx).coerceIn(0f, 1f)
+        if (pullProgress > 0.06f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .metroTopBarPadding(
+                        useWindowsStatusBar = settings.showWindowsStatusBar,
+                        windowsStatusBarHeight = windowsStatusBarHeight
+                    )
+                    .padding(top = (pullProgress * 22f).dp)
+                    .background(accentColor.copy(alpha = 0.85f * pullProgress + 0.15f), RectangleShape)
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .zIndex(15f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
@@ -577,7 +760,7 @@ fun StartScreen(
 }
 
 @Composable
-private fun StartWallpaperLayer(
+internal fun StartWallpaperLayer(
     settings: LauncherSettings,
     parallaxOffsetY: Float
 ) {
@@ -625,15 +808,8 @@ private fun StartWallpaperLayer(
                 )
             }
         }
-        WallpaperMode.NONE -> Unit
+        WallpaperMode.SYSTEM_WALLPAPER, WallpaperMode.NONE -> Unit
     }
-
-    // Subtle readability scrim so white labels stay sharp on bright wallpapers
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.22f))
-    )
 }
 
 private fun resolvePayloadForTile(

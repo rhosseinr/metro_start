@@ -209,6 +209,44 @@ object TilePackingEngine {
     }
 
     /**
+     * Reorders [childTileId] to [targetIndex] inside [folderId], normalizing child `sortOrder`
+     * so both the expanded folder grid and the Start tile preview immediately reflect the new order.
+     */
+    fun reorderFolderChild(
+        items: List<TileItem>,
+        folderId: String,
+        childTileId: String,
+        targetIndex: Int,
+        unitColumns: Int
+    ): List<TileItem> {
+        val updated = items.map { item ->
+            if (item.id == folderId && item.isFolder) {
+                val mutableChildren = item.folderChildren.sortedBy { it.sortOrder }.toMutableList()
+                val currentIndex = mutableChildren.indexOfFirst { it.id == childTileId }
+                if (currentIndex == -1 || mutableChildren.size < 2) {
+                    item
+                } else {
+                    val clampedTarget = targetIndex.coerceIn(0, mutableChildren.lastIndex)
+                    if (currentIndex == clampedTarget) {
+                        item
+                    } else {
+                        val moved = mutableChildren.removeAt(currentIndex)
+                        mutableChildren.add(clampedTarget, moved)
+                        item.copy(
+                            folderChildren = mutableChildren.mapIndexed { idx, child ->
+                                child.copy(folderId = folderId, sortOrder = idx)
+                            }
+                        )
+                    }
+                }
+            } else {
+                item
+            }
+        }
+        return pack(updated, unitColumns)
+    }
+
+    /**
      * Returns the total number of base unit rows occupied by [items].
      */
     fun totalRows(items: List<TileItem>): Int {

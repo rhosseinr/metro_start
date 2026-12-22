@@ -1,7 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,14 +30,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,12 +82,14 @@ fun AccentColorPalettePicker(
     modifier: Modifier = Modifier,
     showLivePreview: Boolean = true,
     showGroupFilters: Boolean = true,
+    showCustomColorPicker: Boolean = false,
     compactColumns: Int = 6,
     allowSystemAccentReset: Boolean = false,
     systemAccentHex: Long = WindowsAccentPalette.DEFAULT_ACCENT_HEX,
     onResetToSystemAccent: (() -> Unit)? = null
 ) {
     var activeGroup by remember { mutableStateOf<AccentColorGroup?>(null) }
+    var showCustomEditor by remember { mutableStateOf(false) }
 
     val effectiveHex = selectedColorHex ?: systemAccentHex
     val selectedSwatch = remember(selectedColorHex) {
@@ -235,6 +249,235 @@ fun AccentColorPalettePicker(
                 }
             }
         }
+
+        // Optional expandable Custom Hex / RGB color editor
+        if (showCustomColorPicker) {
+            CustomColorEditorSection(
+                currentHex = effectiveHex,
+                accent = animatedAccent,
+                expanded = showCustomEditor,
+                onToggleExpanded = { showCustomEditor = !showCustomEditor },
+                onApplyColor = onSelectColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomColorEditorSection(
+    currentHex: Long,
+    accent: Color,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onApplyColor: (Long) -> Unit
+) {
+    var red by remember { mutableFloatStateOf(((currentHex shr 16) and 0xFF).toFloat()) }
+    var green by remember { mutableFloatStateOf(((currentHex shr 8) and 0xFF).toFloat()) }
+    var blue by remember { mutableFloatStateOf((currentHex and 0xFF).toFloat()) }
+    var hexText by remember {
+        mutableStateOf(String.format(Locale.US, "#%06X", currentHex and 0x00FFFFFFL))
+    }
+
+    LaunchedEffect(currentHex, expanded) {
+        if (expanded) {
+            red = ((currentHex shr 16) and 0xFF).toFloat()
+            green = ((currentHex shr 8) and 0xFF).toFloat()
+            blue = (currentHex and 0xFF).toFloat()
+            hexText = String.format(Locale.US, "#%06X", currentHex and 0x00FFFFFFL)
+        }
+    }
+
+    val draftHex = (0xFFL shl 24) or
+        (red.toInt().coerceIn(0, 255).toLong() shl 16) or
+        (green.toInt().coerceIn(0, 255).toLong() shl 8) or
+        blue.toInt().coerceIn(0, 255).toLong()
+    val draftColor = Color(draftHex)
+    val applyTextColor = if (draftColor.luminance() > 0.55f) Color.Black else Color.White
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                .border(
+                    width = 1.dp,
+                    color = if (expanded) accent else MaterialTheme.colorScheme.outline,
+                    shape = RectangleShape
+                )
+                .clickable(role = Role.Button, onClick = onToggleExpanded)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("accent_custom_picker_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Colorize,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = stringResource(R.string.accent_color_custom_picker_toggle),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .background(draftColor, RectangleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                    .border(1.dp, accent.copy(alpha = 0.65f), RectangleShape)
+                    .padding(12.dp)
+                    .testTag("accent_custom_picker_panel"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(draftColor, RectangleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f), RectangleShape)
+                    )
+                    OutlinedTextField(
+                        value = hexText,
+                        onValueChange = { raw ->
+                            val cleaned = raw.uppercase(Locale.US).take(7)
+                            hexText = cleaned
+                            val digits = cleaned.removePrefix("#")
+                            if (digits.length == 6 && digits.all { it in '0'..'9' || it in 'A'..'F' }) {
+                                val parsed = digits.toLong(16)
+                                red = ((parsed shr 16) and 0xFF).toFloat()
+                                green = ((parsed shr 8) and 0xFF).toFloat()
+                                blue = (parsed and 0xFF).toFloat()
+                            }
+                        },
+                        label = { Text(stringResource(R.string.accent_color_hex_label)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("accent_custom_hex_input")
+                    )
+                }
+
+                RgbChannelSlider(
+                    label = "R",
+                    value = red,
+                    channelColor = Color(0xFFE81123),
+                    onValueChange = {
+                        red = it
+                        val h = (0xFFL shl 24) or
+                            (red.toInt().coerceIn(0, 255).toLong() shl 16) or
+                            (green.toInt().coerceIn(0, 255).toLong() shl 8) or
+                            blue.toInt().coerceIn(0, 255).toLong()
+                        hexText = String.format(Locale.US, "#%06X", h and 0x00FFFFFFL)
+                    }
+                )
+                RgbChannelSlider(
+                    label = "G",
+                    value = green,
+                    channelColor = Color(0xFF10893E),
+                    onValueChange = {
+                        green = it
+                        val h = (0xFFL shl 24) or
+                            (red.toInt().coerceIn(0, 255).toLong() shl 16) or
+                            (green.toInt().coerceIn(0, 255).toLong() shl 8) or
+                            blue.toInt().coerceIn(0, 255).toLong()
+                        hexText = String.format(Locale.US, "#%06X", h and 0x00FFFFFFL)
+                    }
+                )
+                RgbChannelSlider(
+                    label = "B",
+                    value = blue,
+                    channelColor = Color(0xFF0078D7),
+                    onValueChange = {
+                        blue = it
+                        val h = (0xFFL shl 24) or
+                            (red.toInt().coerceIn(0, 255).toLong() shl 16) or
+                            (green.toInt().coerceIn(0, 255).toLong() shl 8) or
+                            blue.toInt().coerceIn(0, 255).toLong()
+                        hexText = String.format(Locale.US, "#%06X", h and 0x00FFFFFFL)
+                    }
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(draftColor, RectangleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f), RectangleShape)
+                        .clickable(role = Role.Button) { onApplyColor(draftHex) }
+                        .testTag("accent_custom_apply_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.accent_color_apply),
+                        color = applyTextColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RgbChannelSlider(
+    label: String,
+    value: Float,
+    channelColor: Color,
+    onValueChange: (Float) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            color = channelColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(16.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = channelColor,
+                activeTrackColor = channelColor
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value.toInt().toString(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            modifier = Modifier.width(30.dp)
+        )
     }
 }
 
@@ -314,7 +557,11 @@ private fun AccentGroupFilterChip(
     ) {
         Text(
             text = label,
-            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = if (isSelected) {
+                if (accent.luminance() > 0.55f) Color.Black else Color.White
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
