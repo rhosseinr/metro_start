@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">MetroStart</string>
+    <string name="all_apps">All apps</string>
+    <string name="recently_added">Recently added</string>
+    <string name="search_apps_hint">Search apps…</string>
+    <string name="settings_title">Settings</string>
+    <string name="action_center_title">Action center</string>
+    <string name="clear_all">Clear all</string>
+    <string name="expand">Expand</string>
+    <string name="collapse">Collapse</string>
+    <string name="no_notifications">No new notifications</string>
+    <string name="pin_to_start">Pin to Start</string>
+    <string name="unpin_from_start">Unpin from Start</string>
+    <string name="resize_tile">Resize</string>
+    <string name="rename_tile">Rename</string>
+    <string name="customize_tile">Customize tile</string>
+    <string name="live_tile_on">Turn live tile on</string>
+    <string name="live_tile_off">Turn live tile off</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall_app">Uninstall</string>
+    <string name="folder_default_name">Folder</string>
+    <string name="folder_name_hint">Name folder</string>
+    <string name="accessibility_lock_description">Allows MetroStart to lock the screen when you double-tap an empty area on the Start screen. No screen content is ever read or stored.</string>
+    <string name="notification_listener_label">MetroStart Live Tiles &amp; Action Center</string>
+    <string name="onboarding_welcome">Welcome to MetroStart</string>
+    <string name="onboarding_subtitle">Creators Update Start experience — fast, flat, and live.</string>
+    <string name="skip_setup">Start now</string>
+    <string name="set_default_home">Set as default Home app</string>
+    <string name="edit_mode_hint">Drag to move · Drop on tile for folder · Tap empty space to finish</string>
+    <string name="accent_color_section_title">Choose your accent color</string>
+    <string name="accent_color_all_filter">All (%1$d)</string>
+    <string name="accent_color_use_system">Use system accent</string>
+    <string name="accent_color_following_system">Following system accent</string>
+    <string name="accent_color_custom">Custom color</string>
+    <string name="accent_color_preview_label">START &amp; ACCENT PREVIEW</string>
+    <string name="accent_color_selected_desc">Selected</string>
+</resources>

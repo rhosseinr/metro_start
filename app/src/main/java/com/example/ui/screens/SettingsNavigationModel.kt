@@ -1,0 +1,224 @@
+package com.example.ui.screens
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Top-level Windows 10 Mobile (Creators Update) Settings categories.
+ */
+enum class SettingsCategory(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector
+) {
+    SYSTEM(
+        title = "System",
+        subtitle = "Display, notifications, battery, about",
+        icon = Icons.Outlined.Smartphone
+    ),
+    PERSONALIZATION(
+        title = "Personalization",
+        subtitle = "Start, background, colors, tiles",
+        icon = Icons.Outlined.Palette
+    ),
+    LIVE_TILES(
+        title = "Live Tiles",
+        subtitle = "Animation speed, weather, photos",
+        icon = Icons.Outlined.Dashboard
+    ),
+    APPS(
+        title = "Apps & shortcuts",
+        subtitle = "All apps list, recently added, pin website",
+        icon = Icons.Outlined.Apps
+    ),
+    GESTURES(
+        title = "Gestures & home",
+        subtitle = "Double-tap lock, default launcher",
+        icon = Icons.Outlined.TouchApp
+    ),
+    PRIVACY(
+        title = "Privacy & permissions",
+        subtitle = "Notification access, calendar, system",
+        icon = Icons.Outlined.Security
+    ),
+    BACKUP(
+        title = "Update & backup",
+        subtitle = "Export JSON, restore, reset Start",
+        icon = Icons.Outlined.Backup
+    );
+
+    fun subcategories(): List<SettingsSubcategory> =
+        SettingsSubcategory.entries.filter { it.category == this }
+}
+
+/**
+ * Drill-down subcategory pages inside each Windows 10 Mobile Settings category.
+ */
+enum class SettingsSubcategory(
+    val category: SettingsCategory,
+    val title: String,
+    val description: String,
+    val icon: ImageVector,
+    val searchKeywords: List<String>
+) {
+    // System
+    DISPLAY_BARS(
+        category = SettingsCategory.SYSTEM,
+        title = "Display & bars",
+        description = "Windows status bar, navigation bar, small tile labels",
+        icon = Icons.Outlined.Devices,
+        searchKeywords = listOf("status bar", "navigation bar", "nav", "labels", "display")
+    ),
+    NOTIFICATIONS_ACTION_CENTER(
+        category = SettingsCategory.SYSTEM,
+        title = "Notifications & actions",
+        description = "Action Center notification listener and badges",
+        icon = Icons.Outlined.Notifications,
+        searchKeywords = listOf("notifications", "action center", "badges", "quick actions")
+    ),
+    BATTERY_PERFORMANCE(
+        category = SettingsCategory.SYSTEM,
+        title = "Battery & performance",
+        description = "Performance mode and Battery Saver animation rules",
+        icon = Icons.Outlined.BatteryStd,
+        searchKeywords = listOf("battery", "performance", "speed", "low end", "saver", "animations")
+    ),
+    ABOUT(
+        category = SettingsCategory.SYSTEM,
+        title = "About",
+        description = "Creators Update build info and Public Live Tile API",
+        icon = Icons.Outlined.Info,
+        searchKeywords = listOf("about", "version", "api", "content provider", "broadcast", "build")
+    ),
+
+    // Personalization
+    START_LAYOUT(
+        category = SettingsCategory.PERSONALIZATION,
+        title = "Start",
+        description = "More tiles, background picture, transparency, parallax, icons",
+        icon = Icons.Outlined.GridView,
+        searchKeywords = listOf("columns", "more tiles", "background", "wallpaper", "transparent", "opacity", "parallax", "monochrome", "icons")
+    ),
+    COLORS_THEME(
+        category = SettingsCategory.PERSONALIZATION,
+        title = "Colors",
+        description = "Dark or Light mode and 48 official Windows 10 Mobile accent colors",
+        icon = Icons.Outlined.ColorLens,
+        searchKeywords = listOf("accent", "color", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple")
+    ),
+
+    // Live Tiles
+    LIVE_TILE_BEHAVIOR(
+        category = SettingsCategory.LIVE_TILES,
+        title = "Tile updates & speed",
+        description = "Enable Live Tiles, choose 3D flip or pulse effect, and set speed",
+        icon = Icons.Outlined.Tune,
+        searchKeywords = listOf("live tiles", "flip", "pulse", "3d", "peek", "slide", "animation", "speed", "slow", "fast", "normal")
+    ),
+    WEATHER_TILE(
+        category = SettingsCategory.LIVE_TILES,
+        title = "Weather",
+        description = "Select forecast city powered by Open-Meteo",
+        icon = Icons.Outlined.Cloud,
+        searchKeywords = listOf("weather", "city", "open-meteo", "temperature", "tehran", "seattle")
+    ),
+    PHOTOS_TILE(
+        category = SettingsCategory.LIVE_TILES,
+        title = "Photos tile",
+        description = "Pick photos for the Photos Live Tile slideshow",
+        icon = Icons.Outlined.PhotoLibrary,
+        searchKeywords = listOf("photos", "gallery", "slideshow", "images", "picker")
+    ),
+
+    // Apps & Shortcuts
+    APPS_LIST_OPTIONS(
+        category = SettingsCategory.APPS,
+        title = "All apps list",
+        description = "Recently added section and list behavior",
+        icon = Icons.Outlined.Apps,
+        searchKeywords = listOf("all apps", "recently added", "jump list", "search")
+    ),
+    PIN_SHORTCUTS(
+        category = SettingsCategory.APPS,
+        title = "Pin shortcuts",
+        description = "Pin websites directly onto your Start screen",
+        icon = Icons.Outlined.Link,
+        searchKeywords = listOf("website", "pin", "shortcut", "url", "bookmark")
+    ),
+
+    // Gestures & Home
+    GESTURES_LOCK(
+        category = SettingsCategory.GESTURES,
+        title = "Gestures & lock",
+        description = "Double-tap empty Start space to lock screen",
+        icon = Icons.Outlined.Lock,
+        searchKeywords = listOf("double tap", "lock", "gesture", "accessibility")
+    ),
+    DEFAULT_HOME(
+        category = SettingsCategory.GESTURES,
+        title = "Default home app",
+        description = "Set MetroStart as your device's default launcher",
+        icon = Icons.Outlined.Smartphone,
+        searchKeywords = listOf("home", "launcher", "default")
+    ),
+
+    // Privacy & Permissions
+    PERMISSIONS_HUB(
+        category = SettingsCategory.PRIVACY,
+        title = "Optional permissions",
+        description = "Notification access, Calendar, Accessibility, System settings",
+        icon = Icons.Outlined.Security,
+        searchKeywords = listOf("permissions", "calendar", "notification access", "write settings", "brightness")
+    ),
+
+    // Update & Backup
+    BACKUP_RESTORE(
+        category = SettingsCategory.BACKUP,
+        title = "Backup, restore & reset",
+        description = "Export or import Start layout JSON and reset defaults",
+        icon = Icons.Outlined.Backup,
+        searchKeywords = listOf("backup", "restore", "export", "import", "json", "reset")
+    );
+}
+
+@Immutable
+sealed interface SettingsDestination {
+    data object Home : SettingsDestination
+    data class Category(val category: SettingsCategory) : SettingsDestination
+    data class Subcategory(
+        val subcategory: SettingsSubcategory,
+        val returnToHome: Boolean = false
+    ) : SettingsDestination
+}
+
+object SettingsSearchIndex {
+    fun search(query: String): List<SettingsSubcategory> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return SettingsSubcategory.entries.filter { sub ->
+            sub.title.lowercase().contains(q) ||
+                sub.description.lowercase().contains(q) ||
+                sub.category.title.lowercase().contains(q) ||
+                sub.searchKeywords.any { it.contains(q) }
+        }
+    }
+}

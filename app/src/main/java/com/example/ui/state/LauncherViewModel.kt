@@ -1,0 +1,546 @@
+package com.example.ui.state
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.icon.TileIconCache
+import com.example.data.preferences.LauncherSettingsStore
+import com.example.data.repository.InstalledAppsRepository
+import com.example.data.repository.LiveTileRepository
+import com.example.data.repository.StartLayoutRepository
+import com.example.domain.engine.AppListGroupingEngine
+import com.example.domain.engine.FuzzyAppSearchEngine
+import com.example.domain.engine.GroupedAppList
+import com.example.domain.engine.LiveTileScheduler
+import com.example.domain.model.AppEntry
+import com.example.domain.model.LauncherSettings
+import com.example.domain.model.LiveTilePayload
+import com.example.domain.model.NotificationGroup
+import com.example.domain.model.QuickActionState
+import com.example.domain.model.QuickActionType
+import com.example.domain.model.TileItem
+import com.example.domain.model.TileSize
+import com.example.domain.model.TileType
+import com.example.service.NotificationBridge
+import com.example.service.QuickActionsController
+import com.example.service.ScreenLockAccessibilityService
+import com.example.widget.MetroWidgetHost
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class ActiveOverlay {
+    NONE,
+    ACTION_CENTER,
+    SETTINGS,
+    ONBOARDING,
+    JUMP_LIST
+}
+
+@Immutable
+data class LauncherUiState(
+    val tiles: List<TileItem> = emptyList(),
+    val installedApps: List<AppEntry> = emptyList(),
+    val recentlyAddedApps: List<AppEntry> = emptyList(),
+    val groupedApps: GroupedAppList = GroupedAppList(emptyList(), emptyList()),
+    val filteredApps: List<AppEntry> = emptyList(),
+    val searchQuery: String = "",
+    val settings: LauncherSettings = LauncherSettings(),
+    val livePayloads: Map<String, LiveTilePayload> = emptyMap(),
+    val tilePhases: Map<String, Int> = emptyMap(),
+    val isEditMode: Boolean = false,
+    val selectedTileId: String? = null,
+    val expandedFolderId: String? = null,
+    val customizingTile: TileItem? = null,
+    val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
+    val notificationGroups: List<NotificationGroup> = emptyList(),
+    val isNotificationAccessEnabled: Boolean = false,
+    val quickActions: List<QuickActionState> = emptyList(),
+    val isLaunchingApp: Boolean = false,
+    val turnstileReturnToken: Int = 0,
+    val statusBannerMessage: String? = null,
+    val backupJsonDialogContent: String? = null
+)
+
+private data class LocalInteractionState(
+    val searchQuery: String = "",
+    val isEditMode: Boolean = false,
+    val selectedTileId: String? = null,
+    val expandedFolderId: String? = null,
+    val customizingTileId: String? = null,
+    val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
+    val isLaunchingApp: Boolean = false,
+    val turnstileReturnToken: Int = 0,
+    val statusBannerMessage: String? = null,
+    val backupJsonDialogContent: String? = null,
+    val quickActionRefreshTick: Int = 0
+)
+
+@HiltViewModel
+class LauncherViewModel @Inject constructor(
+    private val startLayoutRepository: StartLayoutRepository,
+    private val installedAppsRepository: InstalledAppsRepository,
+    private val liveTileRepository: LiveTileRepository,
+    private val settingsStore: LauncherSettingsStore,
+    private val liveTileScheduler: LiveTileScheduler,
+    private val quickActionsController: QuickActionsController,
+    val iconCache: TileIconCache,
+    val widgetHost: MetroWidgetHost
+) : ViewModel() {
+
+    private val localState = MutableStateFlow(LocalInteractionState())
+
+    private val coreDataFlow = combine(
+        startLayoutRepository.startItemsFlow,
+        installedAppsRepository.apps,
+        settingsStore.settingsFlow,
+        liveTileRepository.livePayloadsFlow,
+        liveTileScheduler.tilePhases
+    ) { tiles, apps, settings, payloads, phases ->
+        CoreBundle(tiles, apps, settings, payloads, phases)
+    }
+
+    private val notifFlow = combine(
+        NotificationBridge.notificationGroups,
+        NotificationBridge.isConnected,
+        quickActionsController.torchEnabled
+    ) { groups, connected, _ ->
+        NotifBundle(groups, connected)
+    }
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        coreDataFlow,
+        notifFlow,
+        localState
+    ) { core, notif, local ->
+        val grouped = AppListGroupingEngine.groupApps(core.apps)
+        val filtered = if (local.searchQuery.isBlank()) {
+            core.apps
+        } else {
+            FuzzyAppSearchEngine.search(core.apps, local.searchQuery)
+        }
+        val recentlyAdded = core.apps
+            .filter { it.isRecentlyAdded }
+            .sortedByDescending { it.installTimeMillis }
+            .take(5)
+
+        val customizing = local.customizingTileId?.let { targetId ->
+            core.tiles.firstOrNull { it.id == targetId }
+                ?: core.tiles.flatMap { it.folderChildren }.firstOrNull { it.id == targetId }
+        }
+
+        val quickActions = quickActionsController.readStates(core.settings.quickActionOrder)
+
+        val effectiveOverlay = if (!core.settings.onboardingCompleted && local.activeOverlay == ActiveOverlay.NONE) {
+            ActiveOverlay.ONBOARDING
+        } else {
+            local.activeOverlay
+        }
+
+        LauncherUiState(
+            tiles = core.tiles,
+            installedApps = core.apps,
+            recentlyAddedApps = recentlyAdded,
+            groupedApps = grouped,
+            filteredApps = filtered,
+            searchQuery = local.searchQuery,
+            settings = core.settings,
+            livePayloads = core.payloads,
+            tilePhases = core.phases,
+            isEditMode = local.isEditMode,
+            selectedTileId = local.selectedTileId,
+            expandedFolderId = local.expandedFolderId,
+            customizingTile = customizing,
+            activeOverlay = effectiveOverlay,
+            notificationGroups = notif.groups,
+            isNotificationAccessEnabled = notif.connected,
+            quickActions = quickActions,
+            isLaunchingApp = local.isLaunchingApp,
+            turnstileReturnToken = local.turnstileReturnToken,
+            statusBannerMessage = local.statusBannerMessage,
+            backupJsonDialogContent = local.backupJsonDialogContent
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LauncherUiState()
+    )
+
+    init {
+        liveTileScheduler.start(viewModelScope)
+
+        // Seed default Windows 10 Mobile layout as soon as installed apps scan finishes
+        viewModelScope.launch {
+            val apps = installedAppsRepository.apps.first { it.isNotEmpty() || true }
+            startLayoutRepository.ensureDefaultLayoutSeeded(apps)
+            liveTileRepository.refreshWeatherNow()
+        }
+
+        // Sync scheduler configuration with persisted settings
+        viewModelScope.launch {
+            settingsStore.settingsFlow.collect { settings ->
+                liveTileScheduler.updateConfig(
+                    liveTilesEnabled = settings.liveTilesEnabled,
+                    speed = settings.liveTileSpeed,
+                    performanceMode = settings.performanceMode,
+                    overrideBatterySaver = settings.overrideBatterySaverAnimations
+                )
+            }
+        }
+    }
+
+    fun onLauncherResumed(isPowerSave: Boolean) {
+        liveTileScheduler.updateVisibility(true)
+        liveTileScheduler.updateScreenState(true)
+        liveTileScheduler.updatePowerSaveMode(isPowerSave)
+        localState.update {
+            it.copy(
+                isLaunchingApp = false,
+                turnstileReturnToken = it.turnstileReturnToken + 1,
+                quickActionRefreshTick = it.quickActionRefreshTick + 1
+            )
+        }
+    }
+
+    fun onLauncherPaused() {
+        liveTileScheduler.updateVisibility(false)
+    }
+
+    fun onScreenStateChanged(screenOn: Boolean) {
+        liveTileScheduler.updateScreenState(screenOn)
+    }
+
+    fun onPowerSaveChanged(powerSave: Boolean) {
+        liveTileScheduler.updatePowerSaveMode(powerSave)
+    }
+
+    fun onVisibleTilesChanged(ids: Set<String>) {
+        liveTileScheduler.setVisibleTiles(ids)
+    }
+
+    fun enterEditMode(tileId: String) {
+        localState.update {
+            it.copy(
+                isEditMode = true,
+                selectedTileId = tileId
+            )
+        }
+    }
+
+    fun exitEditMode() {
+        localState.update {
+            it.copy(
+                isEditMode = false,
+                selectedTileId = null
+            )
+        }
+    }
+
+    fun selectTileInEditMode(tileId: String?) {
+        localState.update { it.copy(selectedTileId = tileId) }
+    }
+
+    fun toggleFolderExpanded(folderId: String) {
+        localState.update {
+            it.copy(expandedFolderId = if (it.expandedFolderId == folderId) null else folderId)
+        }
+    }
+
+    fun collapseFolder() {
+        localState.update { it.copy(expandedFolderId = null) }
+    }
+
+    fun openTileCustomization(tileId: String) {
+        localState.update { it.copy(customizingTileId = tileId) }
+    }
+
+    fun closeTileCustomization() {
+        localState.update { it.copy(customizingTileId = null) }
+    }
+
+    fun onTileTapped(tile: TileItem) {
+        if (localState.value.isEditMode) {
+            selectTileInEditMode(tile.id)
+            return
+        }
+        if (tile.isFolder) {
+            toggleFolderExpanded(tile.id)
+            return
+        }
+        when (tile.tileType) {
+            TileType.WEBSITE -> {
+                tile.uri?.let { installedAppsRepository.openWebsite(it) }
+            }
+            TileType.WEATHER -> {
+                viewModelScope.launch {
+                    showBanner("Refreshing Open-Meteo weather…")
+                    val res = liveTileRepository.refreshWeatherNow()
+                    if (res.isFailure) {
+                        showBanner("Weather offline — using cached forecast")
+                    } else {
+                        showBanner("Weather updated")
+                    }
+                }
+            }
+            else -> {
+                if (tile.packageName.startsWith("builtin.")) {
+                    if (tile.tileType == TileType.PHOTOS) {
+                        openOverlay(ActiveOverlay.SETTINGS)
+                    } else {
+                        showBanner("Tap All Apps to install or pin ${tile.label}")
+                    }
+                    return
+                }
+                launchWithTurnstile(tile.packageName, tile.className)
+            }
+        }
+    }
+
+    fun onAppTapped(app: AppEntry) {
+        launchWithTurnstile(app.packageName, app.className)
+    }
+
+    private fun launchWithTurnstile(packageName: String, className: String) {
+        val perfMode = uiState.value.settings.performanceMode
+        if (perfMode) {
+            installedAppsRepository.launchApp(packageName, className)
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isLaunchingApp = true) }
+            delay(175L)
+            val launched = installedAppsRepository.launchApp(packageName, className)
+            if (!launched) {
+                localState.update { it.copy(isLaunchingApp = false) }
+                showBanner("Could not launch app")
+            }
+        }
+    }
+
+    fun pinAppToStart(app: AppEntry) {
+        viewModelScope.launch {
+            startLayoutRepository.pinApp(app)
+            showBanner("Pinned ${app.label} to Start")
+        }
+    }
+
+    fun pinWebsiteToStart(title: String, url: String, colorHex: Long? = null) {
+        viewModelScope.launch {
+            startLayoutRepository.pinWebsite(title, url, colorHex)
+            showBanner("Pinned website to Start")
+        }
+    }
+
+    fun pinWidgetToStart(widgetId: Int, label: String) {
+        viewModelScope.launch {
+            startLayoutRepository.pinWidget(widgetId, label)
+            showBanner("Pinned widget to Start")
+        }
+    }
+
+    fun unpinTile(tileId: String) {
+        viewModelScope.launch {
+            val existing = uiState.value.tiles.find { it.id == tileId }
+            if (existing?.tileType == TileType.WIDGET && existing.widgetId >= 0) {
+                widgetHost.deleteWidgetId(existing.widgetId)
+            }
+            startLayoutRepository.unpinTile(tileId)
+            if (localState.value.expandedFolderId == tileId) {
+                collapseFolder()
+            }
+        }
+    }
+
+    fun resizeTile(tileId: String, newSize: TileSize) {
+        viewModelScope.launch {
+            startLayoutRepository.resizeTile(tileId, newSize)
+        }
+    }
+
+    fun moveTile(draggedId: String, targetRow: Int, targetCol: Int) {
+        viewModelScope.launch {
+            startLayoutRepository.moveTile(draggedId, targetRow, targetCol)
+        }
+    }
+
+    fun dropTileIntoFolder(draggedId: String, targetId: String) {
+        viewModelScope.launch {
+            startLayoutRepository.dropTileIntoFolder(draggedId, targetId)
+            showBanner("Created folder")
+        }
+    }
+
+    fun removeTileFromFolder(folderId: String, childTileId: String) {
+        viewModelScope.launch {
+            startLayoutRepository.removeTileFromFolder(folderId, childTileId)
+        }
+    }
+
+    fun renameTileOrFolder(id: String, newLabel: String) {
+        viewModelScope.launch {
+            startLayoutRepository.renameTileOrFolder(id, newLabel)
+        }
+    }
+
+    fun saveTileCustomization(id: String, label: String, customColorHex: Long?, liveTileEnabled: Boolean) {
+        viewModelScope.launch {
+            startLayoutRepository.updateTileCustomization(id, customColorHex, liveTileEnabled, label)
+            closeTileCustomization()
+        }
+    }
+
+    fun openAppInfo(packageName: String) {
+        if (packageName.isNotBlank() && !packageName.startsWith("builtin.")) {
+            installedAppsRepository.openAppInfo(packageName)
+        }
+    }
+
+    fun uninstallApp(packageName: String) {
+        if (packageName.isNotBlank() && !packageName.startsWith("builtin.")) {
+            installedAppsRepository.requestUninstall(packageName)
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        localState.update { it.copy(searchQuery = query) }
+    }
+
+    fun openOverlay(overlay: ActiveOverlay) {
+        localState.update {
+            it.copy(
+                activeOverlay = overlay,
+                quickActionRefreshTick = it.quickActionRefreshTick + 1
+            )
+        }
+    }
+
+    fun closeOverlay() {
+        localState.update { it.copy(activeOverlay = ActiveOverlay.NONE) }
+    }
+
+    fun onQuickActionClick(type: QuickActionType) {
+        val message = quickActionsController.executeAction(type) {
+            openOverlay(ActiveOverlay.SETTINGS)
+        }
+        localState.update { it.copy(quickActionRefreshTick = it.quickActionRefreshTick + 1) }
+        if (message != null) showBanner(message)
+    }
+
+    fun reorderQuickAction(type: QuickActionType, moveUp: Boolean) {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                val list = current.quickActionOrder.toMutableList()
+                val idx = list.indexOf(type)
+                if (idx >= 0) {
+                    val target = if (moveUp) (idx - 1).coerceAtLeast(0) else (idx + 1).coerceAtMost(list.lastIndex)
+                    val item = list.removeAt(idx)
+                    list.add(target, item)
+                }
+                current.copy(quickActionOrder = list)
+            }
+        }
+    }
+
+    fun dismissNotification(key: String) {
+        NotificationBridge.dismissNotification(key)
+    }
+
+    fun clearAllNotifications() {
+        NotificationBridge.clearAllNotifications()
+    }
+
+    fun onDoubleTapEmptyStartSpace() {
+        if (!uiState.value.settings.doubleTapToLock) return
+        if (!ScreenLockAccessibilityService.lockScreen()) {
+            showBanner("Enable MetroStart Accessibility service in Settings for double-tap lock")
+        }
+    }
+
+    fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
+        viewModelScope.launch {
+            settingsStore.update(transform)
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(onboardingCompleted = true) }
+            closeOverlay()
+        }
+    }
+
+    fun updateWeatherLocation(city: String, lat: Double, lon: Double) {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(weatherCity = city, weatherLat = lat, weatherLon = lon) }
+            liveTileRepository.refreshWeatherNow()
+            showBanner("Weather set to $city")
+        }
+    }
+
+    fun resetStartLayout() {
+        viewModelScope.launch {
+            startLayoutRepository.resetToDefaultLayout(uiState.value.installedApps)
+            collapseFolder()
+            exitEditMode()
+            showBanner("Start layout reset to Windows 10 Mobile defaults")
+        }
+    }
+
+    fun exportLayoutBackup() {
+        viewModelScope.launch {
+            val json = startLayoutRepository.exportLayoutJson()
+            localState.update { it.copy(backupJsonDialogContent = json) }
+        }
+    }
+
+    fun dismissBackupDialog() {
+        localState.update { it.copy(backupJsonDialogContent = null) }
+    }
+
+    fun importLayoutBackup(rawJson: String) {
+        viewModelScope.launch {
+            val res = startLayoutRepository.importLayoutJson(rawJson)
+            if (res.isSuccess) {
+                showBanner("Start layout restored from JSON")
+                dismissBackupDialog()
+            } else {
+                showBanner("Invalid backup JSON: ${res.exceptionOrNull()?.message ?: "parse error"}")
+            }
+        }
+    }
+
+    fun clearStatusBanner() {
+        localState.update { it.copy(statusBannerMessage = null) }
+    }
+
+    private fun showBanner(message: String) {
+        localState.update { it.copy(statusBannerMessage = message) }
+        viewModelScope.launch {
+            delay(3000L)
+            localState.update { current ->
+                if (current.statusBannerMessage == message) current.copy(statusBannerMessage = null) else current
+            }
+        }
+    }
+
+    private data class CoreBundle(
+        val tiles: List<TileItem>,
+        val apps: List<AppEntry>,
+        val settings: LauncherSettings,
+        val payloads: Map<String, LiveTilePayload>,
+        val phases: Map<String, Int>
+    )
+
+    private data class NotifBundle(
+        val groups: List<NotificationGroup>,
+        val connected: Boolean
+    )
+}

@@ -1,0 +1,308 @@
+package com.example
+
+import com.example.domain.engine.AppListGroupingEngine
+import com.example.domain.engine.FuzzyAppSearchEngine
+import com.example.domain.engine.LiveTileScheduler
+import com.example.domain.engine.TilePackingEngine
+import com.example.domain.model.AccentColorGroup
+import com.example.domain.model.AppEntry
+import com.example.domain.model.LiveTileAnimationType
+import com.example.domain.model.LiveTileEffectMode
+import com.example.domain.model.LiveTilePayload
+import com.example.domain.model.LiveTileSpeed
+import com.example.domain.model.TileItem
+import com.example.domain.model.TileSize
+import com.example.domain.model.TileType
+import com.example.domain.model.WindowsAccentPalette
+import com.example.ui.components.resolveEffectiveLiveTileAnimation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Locale
+
+class MetroLauncherEnginesTest {
+
+    private fun tile(id: String, size: TileSize, order: Int = 0): TileItem = TileItem(
+        id = id,
+        packageName = "pkg.$id",
+        className = "cls.$id",
+        label = id,
+        size = size,
+        row = 0,
+        col = 0,
+        tileType = TileType.APP,
+        sortOrder = order
+    )
+
+    @Test
+    fun `packing tightly fills gaps beside wide and medium tiles in 3-column mode`() {
+        // 3 medium columns = 6 base unit columns
+        val items = listOf(
+            tile("wide", TileSize.WIDE, 0),    // 4x2 -> (0,0)
+            tile("small1", TileSize.SMALL, 1), // 1x1 -> (0,4)
+            tile("small2", TileSize.SMALL, 2), // 1x1 -> (0,5)
+            tile("small3", TileSize.SMALL, 3), // 1x1 -> (1,4)
+            tile("small4", TileSize.SMALL, 4), // 1x1 -> (1,5)
+            tile("med", TileSize.MEDIUM, 5)    // 2x2 -> (2,0)
+        )
+        val packed = TilePackingEngine.pack(items, unitColumns = 6)
+
+        val byId = packed.associateBy { it.id }
+        assertEquals(0 to 0, byId["wide"]!!.row to byId["wide"]!!.col)
+        assertEquals(0 to 4, byId["small1"]!!.row to byId["small1"]!!.col)
+        assertEquals(0 to 5, byId["small2"]!!.row to byId["small2"]!!.col)
+        assertEquals(1 to 4, byId["small3"]!!.row to byId["small3"]!!.col)
+        assertEquals(1 to 5, byId["small4"]!!.row to byId["small4"]!!.col)
+        assertEquals(2 to 0, byId["med"]!!.row to byId["med"]!!.col)
+        assertEquals(4, TilePackingEngine.totalRows(packed))
+    }
+
+    @Test
+    fun `packing places two wide tiles side by side in 4-column mode`() {
+        // 4 medium columns = 8 base unit columns
+        val items = listOf(
+            tile("w1", TileSize.WIDE, 0),
+            tile("w2", TileSize.WIDE, 1)
+        )
+        val packed = TilePackingEngine.pack(items, unitColumns = 8)
+        assertEquals(0 to 0, packed[0].row to packed[0].col)
+        assertEquals(0 to 4, packed[1].row to packed[1].col)
+    }
+
+    @Test
+    fun `moveAndReflow reorders tile to target position without overlaps`() {
+        val items = listOf(
+            tile("a", TileSize.MEDIUM, 0),
+            tile("b", TileSize.MEDIUM, 1),
+            tile("c", TileSize.MEDIUM, 2)
+        )
+        val moved = TilePackingEngine.moveAndReflow(items, draggedId = "c", targetRow = 0, targetCol = 0, unitColumns = 6)
+        assertEquals("c", moved.first().id)
+        assertEquals(0 to 0, moved.first().row to moved.first().col)
+        assertEquals(3, moved.size)
+    }
+
+    @Test
+    fun `resizeAndReflow resizes tile and clamps folder sizes to Small or Medium`() {
+        val items = listOf(
+            tile("a", TileSize.SMALL, 0),
+            tile("b", TileSize.MEDIUM, 1)
+        )
+        val resized = TilePackingEngine.resizeAndReflow(items, tileId = "a", newSize = TileSize.WIDE, unitColumns = 6)
+        val a = resized.first { it.id == "a" }
+        val b = resized.first { it.id == "b" }
+        assertEquals(TileSize.WIDE, a.size)
+        assertEquals(0 to 0, a.row to a.col)
+        assertEquals(0 to 4, b.row to b.col)
+    }
+
+    @Test
+    fun `dropIntoFolder creates folder and removeChildFromFolder dissolves when one remains`() {
+        val items = listOf(
+            tile("a", TileSize.MEDIUM, 0),
+            tile("b", TileSize.MEDIUM, 1),
+            tile("c", TileSize.MEDIUM, 2)
+        )
+        // Drop "b" onto "a" -> creates folder containing [a, b]
+        val withFolder = TilePackingEngine.dropIntoFolder(
+            items = items,
+            draggedId = "b",
+            targetId = "a",
+            unitColumns = 6,
+            newFolderId = "folder_1"
+        )
+        val folder = withFolder.find { it.id == "folder_1" }
+        assertNotNull(folder)
+        assertTrue(folder!!.isFolder)
+        assertEquals(2, folder.folderChildren.size)
+
+        // Add "c" to existing folder -> now 3 children
+        val withThree = TilePackingEngine.dropIntoFolder(
+            items = withFolder,
+            draggedId = "c",
+            targetId = "folder_1",
+            unitColumns = 6
+        )
+        val folder3 = withThree.first { it.id == "folder_1" }
+        assertEquals(3, folder3.folderChildren.size)
+
+        // Extract "c" -> still 2 children, folder stays intact
+        val backToTwo = TilePackingEngine.removeChildFromFolder(withThree, "folder_1", "c", unitColumns = 6)
+        assertTrue(backToTwo.any { it.id == "folder_1" && it.isFolder })
+        assertTrue(backToTwo.any { it.id == "c" && it.folderId == null })
+
+        // Extract "b" -> only 1 child ("a") remains, so folder automatically dissolves
+        val dissolved = TilePackingEngine.removeChildFromFolder(backToTwo, "folder_1", "b", unitColumns = 6)
+        assertFalse(dissolved.any { it.isFolder })
+        assertEquals(3, dissolved.size)
+        assertTrue(dissolved.all { it.folderId == null })
+    }
+
+    @Test
+    fun `AppListGroupingEngine groups Latin digits Persian and Cyrillic with Jump List keys`() {
+        val apps = listOf(
+            AppEntry("p1", "c1", "1Password", 0L),
+            AppEntry("p2", "c2", "Calendar", 0L),
+            AppEntry("p3", "c3", "Camera", 0L),
+            AppEntry("p4", "c4", "آپارات", 0L),
+            AppEntry("p5", "c5", "تلگرام", 0L),
+            AppEntry("p6", "c6", "Яндекс", 0L)
+        )
+        val grouped = AppListGroupingEngine.groupApps(apps, Locale.US)
+        val headers = grouped.sections.map { it.header }
+
+        assertTrue("#" in headers)
+        assertTrue("C" in headers)
+        assertTrue("ا" in headers) // آ normalized to ا
+        assertTrue("ت" in headers)
+        assertTrue("Я" in headers)
+
+        val jumpC = grouped.jumpKeys.first { it.key == "C" }
+        val jumpZ = grouped.jumpKeys.first { it.key == "Z" }
+        assertTrue(jumpC.hasApps)
+        assertFalse(jumpZ.hasApps)
+    }
+
+    @Test
+    fun `FuzzyAppSearchEngine ranks prefix above subsequence and normalizes Persian`() {
+        val apps = listOf(
+            AppEntry("p1", "c1", "WhatsApp", 0L),
+            AppEntry("p2", "c2", "Weather", 0L),
+            AppEntry("p3", "c3", "Play Store", 0L),
+            AppEntry("p4", "c4", "دیجی‌کالا", 0L)
+        )
+
+        // Subsequence match "wapp" -> WhatsApp
+        val fuzzy = FuzzyAppSearchEngine.search(apps, "wapp")
+        assertEquals(listOf("WhatsApp"), fuzzy.map { it.label })
+
+        // Word-boundary match "store" -> Play Store
+        val wordPrefix = FuzzyAppSearchEngine.search(apps, "store")
+        assertEquals(listOf("Play Store"), wordPrefix.map { it.label })
+
+        // Arabic ي and ك match Persian دیجی‌کالا seamlessly
+        val persian = FuzzyAppSearchEngine.search(apps, "ديجيكالا")
+        assertEquals(listOf("دیجی‌کالا"), persian.map { it.label })
+    }
+
+    @Test
+    fun `LiveTileScheduler pauses for screen off battery saver and performance mode`() {
+        val scheduler = LiveTileScheduler()
+        scheduler.updateConfig(
+            liveTilesEnabled = true,
+            speed = LiveTileSpeed.NORMAL,
+            performanceMode = false,
+            overrideBatterySaver = false
+        )
+        scheduler.updateVisibility(true)
+        scheduler.updateScreenState(true)
+        scheduler.updatePowerSaveMode(false)
+        assertTrue(scheduler.shouldAnimate())
+
+        scheduler.updateScreenState(false)
+        assertFalse(scheduler.shouldAnimate())
+
+        scheduler.updateScreenState(true)
+        scheduler.updatePowerSaveMode(true)
+        assertFalse(scheduler.shouldAnimate())
+
+        scheduler.updateConfig(
+            liveTilesEnabled = true,
+            speed = LiveTileSpeed.NORMAL,
+            performanceMode = false,
+            overrideBatterySaver = true
+        )
+        assertTrue(scheduler.shouldAnimate())
+
+        scheduler.updateConfig(
+            liveTilesEnabled = true,
+            speed = LiveTileSpeed.NORMAL,
+            performanceMode = true,
+            overrideBatterySaver = true
+        )
+        assertFalse(scheduler.shouldAnimate())
+    }
+
+    @Test
+    fun `WindowsAccentPalette exposes all 48 unique official Windows 10 Mobile accent colors`() {
+        val colors = WindowsAccentPalette.colors
+        assertEquals(48, colors.size)
+        assertEquals(48, colors.map { it.id }.toSet().size)
+        assertEquals(48, colors.map { it.argbHex }.toSet().size)
+        assertEquals(48, colors.map { it.name }.toSet().size)
+
+        // Default Windows Blue lookup and formatting
+        val defaultBlue = WindowsAccentPalette.defaultColor
+        assertEquals("Default Blue", defaultBlue.name)
+        assertEquals("#0078D7", defaultBlue.hexString)
+        assertEquals(defaultBlue, WindowsAccentPalette.findByHex(0xFF0078D7L))
+        assertEquals(defaultBlue, WindowsAccentPalette.findById("default_blue"))
+        assertNull(WindowsAccentPalette.findByHex(0xFF123456L))
+
+        // Luminance check: Yellow Gold prefers dark checkmark, Default Blue prefers white
+        val yellowGold = WindowsAccentPalette.findByHex(0xFFFFB900L)
+        assertNotNull(yellowGold)
+        assertTrue(yellowGold!!.prefersDarkContent)
+        assertFalse(defaultBlue.prefersDarkContent)
+
+        // Every AccentColorGroup is populated and sums to the full 48-color palette
+        assertEquals(48, WindowsAccentPalette.byGroup(null).size)
+        val totalAcrossGroups = AccentColorGroup.entries.sumOf { group ->
+            val groupColors = WindowsAccentPalette.byGroup(group)
+            assertTrue("Group $group should not be empty", groupColors.isNotEmpty())
+            groupColors.size
+        }
+        assertEquals(48, totalAcrossGroups)
+    }
+
+    @Test
+    fun `resolveEffectiveLiveTileAnimation selects flip pulse and peek modes accurately`() {
+        val weatherTile = tile("weather", TileSize.WIDE).copy(tileType = TileType.WEATHER)
+        val weatherPayload = LiveTilePayload("builtin.weather", "19°", "Sunny", animationType = LiveTileAnimationType.FLIP_3D)
+        val photosTile = tile("photos", TileSize.MEDIUM).copy(tileType = TileType.PHOTOS)
+        val plainAppTile = tile("mail", TileSize.MEDIUM)
+        val disabledTile = weatherTile.copy(liveTileEnabled = false)
+        val folderTile = tile("folder", TileSize.MEDIUM).copy(tileType = TileType.FOLDER)
+
+        // Windows Default mixed mode
+        assertEquals(
+            LiveTileAnimationType.FLIP_3D,
+            resolveEffectiveLiveTileAnimation(weatherTile, weatherPayload, LiveTileEffectMode.WINDOWS_MIXED)
+        )
+        assertEquals(
+            LiveTileAnimationType.PEEK_CAROUSEL,
+            resolveEffectiveLiveTileAnimation(photosTile, null, LiveTileEffectMode.WINDOWS_MIXED)
+        )
+        assertEquals(
+            LiveTileAnimationType.PULSE,
+            resolveEffectiveLiveTileAnimation(plainAppTile, null, LiveTileEffectMode.WINDOWS_MIXED)
+        )
+
+        // Explicit 3D Flip & Live Pulse modes
+        assertEquals(
+            LiveTileAnimationType.FLIP_3D,
+            resolveEffectiveLiveTileAnimation(plainAppTile, null, LiveTileEffectMode.FLIP_3D)
+        )
+        assertEquals(
+            LiveTileAnimationType.PULSE,
+            resolveEffectiveLiveTileAnimation(weatherTile, weatherPayload, LiveTileEffectMode.PULSE)
+        )
+        assertEquals(
+            LiveTileAnimationType.SLIDE_UP,
+            resolveEffectiveLiveTileAnimation(weatherTile, weatherPayload, LiveTileEffectMode.SLIDE_PEEK)
+        )
+
+        // Disabled live tile & folders stay strictly STATIC
+        assertEquals(
+            LiveTileAnimationType.STATIC,
+            resolveEffectiveLiveTileAnimation(disabledTile, weatherPayload, LiveTileEffectMode.FLIP_3D)
+        )
+        assertEquals(
+            LiveTileAnimationType.STATIC,
+            resolveEffectiveLiveTileAnimation(folderTile, null, LiveTileEffectMode.PULSE)
+        )
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MetroStart",
+  "description": "Windows 10 Mobile inspired Start screen and app launcher with live tiles, folders, action center, and transparent parallax themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

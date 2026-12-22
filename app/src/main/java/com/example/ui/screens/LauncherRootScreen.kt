@@ -1,0 +1,356 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.ActionCenterSheet
+import com.example.ui.components.TileCustomizationDialog
+import com.example.ui.components.WindowsStatusBar
+import com.example.ui.components.metroTopBarPadding
+import com.example.ui.components.rememberWindowsStatusBarHeight
+import com.example.ui.state.ActiveOverlay
+import com.example.ui.state.LauncherViewModel
+import com.example.ui.theme.MetroStartTheme
+import kotlinx.coroutines.launch
+
+/**
+ * Root MetroStart composable coordinating:
+ * - HorizontalPager (Start Screen <-> All Apps Screen)
+ * - Pull-down Action Center overlay
+ * - Optional Windows-style Status Bar (replacing Android's status bar) & Navigation Bar
+ * - Settings, Onboarding, and Tile Customization overlays
+ * - Unified BackHandler stack
+ */
+@Composable
+fun LauncherRootScreen(
+    viewModel: LauncherViewModel,
+    homePressSignal: Int,
+    onReplaceSystemStatusBarChanged: (Boolean) -> Unit = {}
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val coroutineScope = rememberCoroutineScope()
+    val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
+
+    // Synchronize Android system status bar visibility immediately when toggled
+    LaunchedEffect(uiState.settings.showWindowsStatusBar) {
+        onReplaceSystemStatusBarChanged(uiState.settings.showWindowsStatusBar)
+    }
+
+    // Pressing hardware/gesture Home returns smoothly to Start screen (page 0)
+    LaunchedEffect(homePressSignal) {
+        if (homePressSignal > 0) {
+            viewModel.closeOverlay()
+            viewModel.exitEditMode()
+            viewModel.collapseFolder()
+            if (pagerState.currentPage != 0) {
+                pagerState.animateScrollToPage(0)
+            }
+        }
+    }
+
+    // Unified Back handling for edit mode, expanded folder, Action Center, and All Apps -> Start
+    BackHandler(
+        enabled = uiState.activeOverlay == ActiveOverlay.ACTION_CENTER ||
+            uiState.isEditMode ||
+            uiState.expandedFolderId != null ||
+            pagerState.currentPage == 1
+    ) {
+        when {
+            uiState.activeOverlay == ActiveOverlay.ACTION_CENTER -> viewModel.closeOverlay()
+            uiState.isEditMode -> viewModel.exitEditMode()
+            uiState.expandedFolderId != null -> viewModel.collapseFolder()
+            pagerState.currentPage == 1 -> coroutineScope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
+
+    MetroStartTheme(
+        accentColorHex = uiState.settings.accentColorHex,
+        themeMode = uiState.settings.themeMode
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Main 2-page HorizontalPager: Page 0 = Start Screen, Page 1 = All Apps
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !uiState.isEditMode && uiState.activeOverlay == ActiveOverlay.NONE,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                if (page == 0) {
+                    StartScreen(
+                        tiles = uiState.tiles,
+                        settings = uiState.settings,
+                        livePayloads = uiState.livePayloads,
+                        tilePhases = uiState.tilePhases,
+                        isEditMode = uiState.isEditMode,
+                        selectedTileId = uiState.selectedTileId,
+                        expandedFolderId = uiState.expandedFolderId,
+                        isLaunchingApp = uiState.isLaunchingApp,
+                        iconCache = viewModel.iconCache,
+                        widgetHost = viewModel.widgetHost,
+                        onTileTap = viewModel::onTileTapped,
+                        onEnterEditMode = viewModel::enterEditMode,
+                        onExitEditMode = viewModel::exitEditMode,
+                        onUnpinTile = viewModel::unpinTile,
+                        onResizeTile = viewModel::resizeTile,
+                        onMoveTile = viewModel::moveTile,
+                        onDropIntoFolder = viewModel::dropTileIntoFolder,
+                        onRemoveFromFolder = viewModel::removeTileFromFolder,
+                        onRenameFolder = viewModel::renameTileOrFolder,
+                        onCollapseFolder = viewModel::collapseFolder,
+                        onCustomizeTile = viewModel::openTileCustomization,
+                        onOpenAllApps = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
+                        onOpenActionCenter = { viewModel.openOverlay(ActiveOverlay.ACTION_CENTER) },
+                        onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                        onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
+                        onVisibleTilesChanged = viewModel::onVisibleTilesChanged
+                    )
+                } else {
+                    AllAppsScreen(
+                        groupedApps = uiState.groupedApps,
+                        filteredApps = uiState.filteredApps,
+                        recentlyAddedApps = uiState.recentlyAddedApps,
+                        searchQuery = uiState.searchQuery,
+                        settings = uiState.settings,
+                        iconCache = viewModel.iconCache,
+                        onSearchQueryChange = viewModel::onSearchQueryChanged,
+                        onAppClick = viewModel::onAppTapped,
+                        onPinToStart = viewModel::pinAppToStart,
+                        onAppInfo = { viewModel.openAppInfo(it.packageName) },
+                        onUninstall = { viewModel.uninstallApp(it.packageName) },
+                        onBackToStart = { coroutineScope.launch { pagerState.animateScrollToPage(0) } }
+                    )
+                }
+            }
+
+            // Top pull-down strip for Windows 10 Mobile Action Center gesture (when using native Android status bar)
+            if (!uiState.settings.showWindowsStatusBar && uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(28.dp)
+                        .align(Alignment.TopCenter)
+                        .pointerInput(Unit) {
+                            var pulled = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { pulled = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    pulled += dragAmount
+                                    if (pulled > 42f) {
+                                        viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                                        pulled = 0f
+                                    }
+                                }
+                            )
+                        }
+                )
+            }
+
+            // Optional Windows-style On-Screen Navigation Bar (Back · Start · Search)
+            if (uiState.settings.showWindowsNavBar && uiState.activeOverlay == ActiveOverlay.NONE) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.92f), RectangleShape)
+                        .navigationBarsPadding()
+                        .height(48.dp)
+                        .testTag("windows_nav_bar"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable {
+                                when {
+                                    uiState.isEditMode -> viewModel.exitEditMode()
+                                    uiState.expandedFolderId != null -> viewModel.collapseFolder()
+                                    pagerState.currentPage == 1 -> coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable {
+                                viewModel.exitEditMode()
+                                viewModel.collapseFolder()
+                                coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.GridView, contentDescription = "Start", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable {
+                                coroutineScope.launch { pagerState.animateScrollToPage(1) }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Search apps", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            // Action Center Overlay
+            ActionCenterSheet(
+                visible = uiState.activeOverlay == ActiveOverlay.ACTION_CENTER,
+                accentColorHex = uiState.settings.accentColorHex,
+                useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                notificationGroups = uiState.notificationGroups,
+                isNotificationAccessEnabled = uiState.isNotificationAccessEnabled,
+                quickActions = uiState.quickActions,
+                onQuickActionClick = viewModel::onQuickActionClick,
+                onReorderQuickAction = viewModel::reorderQuickAction,
+                onDismissNotification = viewModel::dismissNotification,
+                onClearAll = viewModel::clearAllNotifications,
+                onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                onClose = viewModel::closeOverlay
+            )
+
+            // Settings Screen Overlay
+            if (uiState.activeOverlay == ActiveOverlay.SETTINGS) {
+                SettingsScreen(
+                    settings = uiState.settings,
+                    backupJsonDialogContent = uiState.backupJsonDialogContent,
+                    onUpdateSettings = viewModel::updateSettings,
+                    onUpdateWeatherCity = viewModel::updateWeatherLocation,
+                    onPinWebsite = { title, url -> viewModel.pinWebsiteToStart(title, url) },
+                    onExportBackup = viewModel::exportLayoutBackup,
+                    onImportBackup = viewModel::importLayoutBackup,
+                    onDismissBackupDialog = viewModel::dismissBackupDialog,
+                    onResetLayout = viewModel::resetStartLayout,
+                    onClose = viewModel::closeOverlay
+                )
+            }
+
+            // First-run Onboarding Overlay
+            if (uiState.activeOverlay == ActiveOverlay.ONBOARDING) {
+                OnboardingScreen(
+                    accentColorHex = uiState.settings.accentColorHex,
+                    useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                    onComplete = viewModel::completeOnboarding
+                )
+            }
+
+            // Per-Tile Customization Dialog
+            val customizing = uiState.customizingTile
+            if (customizing != null) {
+                TileCustomizationDialog(
+                    tile = customizing,
+                    unitColumns = uiState.settings.unitColumns,
+                    accentColorHex = uiState.settings.accentColorHex,
+                    onSave = { label, color, live ->
+                        viewModel.saveTileCustomization(customizing.id, label, color, live)
+                    },
+                    onResize = { newSize -> viewModel.resizeTile(customizing.id, newSize) },
+                    onUnpin = { viewModel.unpinTile(customizing.id) },
+                    onAppInfo = { viewModel.openAppInfo(customizing.packageName) },
+                    onUninstall = { viewModel.uninstallApp(customizing.packageName) },
+                    onDismiss = viewModel::closeTileCustomization
+                )
+            }
+
+            // Windows-style Status Bar occupying the exact top edge (replaces Android status bar)
+            if (uiState.settings.showWindowsStatusBar) {
+                WindowsStatusBar(
+                    accentColorHex = uiState.settings.accentColorHex,
+                    barHeight = windowsStatusBarHeight,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .clickable {
+                            if (uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
+                                viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                            } else if (uiState.activeOverlay == ActiveOverlay.ACTION_CENTER) {
+                                viewModel.closeOverlay()
+                            }
+                        }
+                        .pointerInput(uiState.activeOverlay, uiState.isEditMode) {
+                            if (uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
+                                var pulled = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { pulled = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        pulled += dragAmount
+                                        if (pulled > 36f) {
+                                            viewModel.openOverlay(ActiveOverlay.ACTION_CENTER)
+                                            pulled = 0f
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                )
+            }
+
+            // Flat Windows Toast Banner positioned cleanly below whichever status bar is active
+            AnimatedVisibility(
+                visible = uiState.statusBannerMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .metroTopBarPadding(
+                        useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                        windowsStatusBarHeight = windowsStatusBarHeight
+                    )
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(uiState.settings.accentColorHex), RectangleShape)
+                        .clickable { viewModel.clearStatusBanner() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = uiState.statusBannerMessage.orEmpty(),
+                        color = Color.White,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+    }
+}
