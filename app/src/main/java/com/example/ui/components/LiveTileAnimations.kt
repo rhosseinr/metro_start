@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -52,10 +51,8 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
 
 private val WindowsFlipEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
@@ -346,125 +343,6 @@ fun MetroLiveTileLightingOverlay(
             )
             // Soft overall luminance breath
             drawRect(color = Color.White.copy(alpha = 0.08f * motion.pulseGlowAlpha))
-        }
-    }
-}
-
-/**
- * Minimalist Windows 10 Mobile analog clock dial shown on the back face of the Clock Live Tile
- * when it flips in 3D, giving a crisp live mechanical feel alongside the digital front face.
- */
-@Composable
-fun ClockAnalogBackFace(
-    tile: TileItem,
-    payload: LiveTilePayload,
-    settings: LauncherSettings
-) {
-    val calendar = remember(payload.timestampMillis) {
-        Calendar.getInstance().apply { timeInMillis = payload.timestampMillis }
-    }
-    val hour = calendar.get(Calendar.HOUR)
-    val minute = calendar.get(Calendar.MINUTE)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(if (tile.size == TileSize.SMALL) 6.dp else 10.dp)
-    ) {
-        if (tile.size == TileSize.SMALL) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = payload.subtitle.ifBlank { payload.body },
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        } else {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 16.dp)
-            ) {
-                val radius = (size.minDimension * 0.42f).coerceAtLeast(12f)
-                val center = Offset(size.width / 2f, size.height / 2f)
-
-                // Outer crisp watch ring
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.30f),
-                    radius = radius,
-                    center = center,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
-                )
-
-                // 12 minimalist cardinal & hour ticks
-                for (i in 0 until 12) {
-                    val angleRad = (i * 30.0 - 90.0) * (PI / 180.0)
-                    val isCardinal = i % 3 == 0
-                    val innerR = radius * if (isCardinal) 0.78f else 0.87f
-                    val outerR = radius * 0.96f
-                    drawLine(
-                        color = Color.White.copy(alpha = if (isCardinal) 0.95f else 0.55f),
-                        start = Offset(
-                            center.x + (innerR * cos(angleRad)).toFloat(),
-                            center.y + (innerR * sin(angleRad)).toFloat()
-                        ),
-                        end = Offset(
-                            center.x + (outerR * cos(angleRad)).toFloat(),
-                            center.y + (outerR * sin(angleRad)).toFloat()
-                        ),
-                        strokeWidth = if (isCardinal) 2.dp.toPx() else 1.2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Hour hand
-                val hourAngle = ((hour + minute / 60f) * 30f - 90f) * (PI / 180.0)
-                drawLine(
-                    color = Color.White,
-                    start = center,
-                    end = Offset(
-                        center.x + (radius * 0.52f * cos(hourAngle)).toFloat(),
-                        center.y + (radius * 0.52f * sin(hourAngle)).toFloat()
-                    ),
-                    strokeWidth = 2.8.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-
-                // Minute hand
-                val minAngle = (minute * 6f - 90f) * (PI / 180.0)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.92f),
-                    start = center,
-                    end = Offset(
-                        center.x + (radius * 0.74f * cos(minAngle)).toFloat(),
-                        center.y + (radius * 0.74f * sin(minAngle)).toFloat()
-                    ),
-                    strokeWidth = 1.9.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-
-                // Center pin
-                drawCircle(
-                    color = Color.White,
-                    radius = 2.8.dp.toPx(),
-                    center = center
-                )
-            }
-
-            Text(
-                text = "${payload.body} · ${payload.subtitle}",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
         }
     }
 }

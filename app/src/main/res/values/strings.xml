@@ -92,6 +92,10 @@
     <string name="people_tile_open_contacts_button">Open Contacts app</string>
     <string name="open_android_system_settings">Open Android System Settings</string>
     <string name="permission_contacts_label">Contacts Access (People Live Tile Avatars)</string>
+    <string name="calendar_tile_next_label">UP NEXT</string>
+    <string name="calendar_tile_today_label">TODAY</string>
+    <string name="clock_tile_analog_cd">Analog clock</string>
+    <string name="people_tile_empty_subtitle">People</string>
     <plurals name="search_results_count">
         <item quantity="one">%1$d app found</item>
         <item quantity="other">%1$d apps found</item>

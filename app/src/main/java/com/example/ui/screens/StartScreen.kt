@@ -443,8 +443,8 @@ fun StartScreen(
                             val slots = when (tile.size) {
                                 TileSize.SMALL -> 4
                                 TileSize.MEDIUM -> 9
-                                TileSize.WIDE -> 18
-                                TileSize.LARGE -> 25
+                                TileSize.WIDE -> 7
+                                TileSize.LARGE -> 7
                             }
                             contacts.size > slots
                         }

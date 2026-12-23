@@ -309,7 +309,7 @@ fun MetroTileView(
                     iconCache = iconCache
                 )
 
-                tile.tileType == TileType.CONTACT && contacts.isNotEmpty() -> {
+                tile.tileType == TileType.CONTACT -> {
                     PeopleLiveTileFrontFace(
                         tile = tile,
                         contacts = contacts,
@@ -390,11 +390,19 @@ fun MetroTileView(
                                 )
                             },
                             back = {
-                                LiveTileBackFace(
-                                    tile = tile,
-                                    payload = livePayload,
-                                    settings = settings
-                                )
+                                if (tile.tileType == TileType.CALENDAR) {
+                                    CalendarAgendaBackFace(
+                                        tile = tile,
+                                        payload = livePayload,
+                                        settings = settings
+                                    )
+                                } else {
+                                    LiveTileBackFace(
+                                        tile = tile,
+                                        payload = livePayload,
+                                        settings = settings
+                                    )
+                                }
                             }
                         )
                     } else {
@@ -485,13 +493,17 @@ private fun StandardTileFrontFace(
     settings: LauncherSettings,
     iconCache: TileIconCache
 ) {
-    // Weather & Calendar show rich live metrics directly on Medium/Wide/Large front face
+    // Weather & Calendar show rich live content directly on the front face
     if (tile.tileType == TileType.WEATHER && payload != null && tile.size != TileSize.SMALL) {
         WeatherFrontFace(tile = tile, payload = payload)
         return
     }
-    if (tile.tileType == TileType.CALENDAR && payload != null && tile.size != TileSize.SMALL) {
-        CalendarFrontFace(tile = tile, payload = payload)
+    if (tile.tileType == TileType.CALENDAR && payload != null) {
+        CalendarFrontFace(tile = tile, payload = payload, settings = settings)
+        return
+    }
+    if (tile.tileType == TileType.CONTACT && tile.size != TileSize.SMALL) {
+        PeoplePlaceholderFrontFace(tile = tile, settings = settings)
         return
     }
 
@@ -511,11 +523,11 @@ private fun StandardTileFrontFace(
         }
     }
 
-    val iconSize = when (tile.size) {
-        TileSize.SMALL -> 26.dp
-        TileSize.MEDIUM -> 44.dp
-        TileSize.WIDE -> 52.dp
-        TileSize.LARGE -> 68.dp
+    // Uniform icon size across Medium, Wide, and Large tiles (authentic Windows 10 Mobile consistency)
+    val iconSize = if (tile.size == TileSize.SMALL) {
+        SMALL_TILE_ICON_SIZE_DP
+    } else {
+        STANDARD_TILE_ICON_SIZE_DP
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -652,90 +664,8 @@ private fun WeatherFrontFace(tile: TileItem, payload: LiveTilePayload) {
     }
 }
 
-@Composable
-private fun CalendarFrontFace(tile: TileItem, payload: LiveTilePayload) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = payload.title,
-                color = Color.White,
-                fontSize = if (tile.size == TileSize.MEDIUM) 34.sp else 44.sp,
-                fontWeight = FontWeight.Light
-            )
-            if (tile.size == TileSize.WIDE || tile.size == TileSize.LARGE) {
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = payload.body,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (payload.subtitle.isNotBlank()) {
-                        Text(
-                            text = payload.subtitle,
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-        TileBottomLabel(text = tile.label, isSmall = false)
-    }
-}
-
-@Composable
-private fun ClockLiveTileContent(
-    tile: TileItem,
-    payload: LiveTilePayload,
-    settings: LauncherSettings
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(if (tile.size == TileSize.SMALL) 4.dp else 10.dp)
-    ) {
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = payload.title,
-                color = Color.White,
-                fontSize = when (tile.size) {
-                    TileSize.SMALL -> 15.sp
-                    TileSize.MEDIUM -> 28.sp
-                    else -> 38.sp
-                },
-                fontWeight = FontWeight.Light
-            )
-            if (tile.size != TileSize.SMALL) {
-                Text(
-                    text = "${payload.body}, ${payload.subtitle}",
-                    color = Color.White.copy(alpha = 0.82f),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        if (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) {
-            TileBottomLabel(text = tile.label, isSmall = tile.size == TileSize.SMALL)
-        }
-    }
-}
+private val SMALL_TILE_ICON_SIZE_DP = 26.dp
+private val STANDARD_TILE_ICON_SIZE_DP = 44.dp
 
 @Composable
 private fun WidgetTileContent(tile: TileItem, widgetHost: MetroWidgetHost) {
