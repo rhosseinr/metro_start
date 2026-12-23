@@ -259,8 +259,15 @@ fun SettingsSubcategoryContent(
                     checked = settings.glassModeEnabled,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { current ->
+                            val nextWallpaper = if (enabled && current.wallpaperMode == WallpaperMode.NONE) {
+                                WallpaperMode.BUILTIN_HERO
+                            } else {
+                                current.wallpaperMode
+                            }
                             current.copy(
                                 glassModeEnabled = enabled,
+                                showBackgroundPicture = if (enabled) true else current.showBackgroundPicture,
+                                wallpaperMode = nextWallpaper,
                                 transparentTiles = if (enabled) true else current.transparentTiles,
                                 tileOpacity = if (enabled && current.tileOpacity > 0.85f) 0.70f else current.tileOpacity
                             )
@@ -1247,27 +1254,41 @@ private fun GlassTilePreviewStrip(
                 WallpaperMode.BUILTIN_SUNSET -> R.drawable.img_wallpaper_sunset
                 else -> R.drawable.img_wallpaper_hero
             }
-            Image(
-                painter = painterResource(id = previewRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(
-                                radius = blurRadiusDp,
-                                edgeTreatment = BlurredEdgeTreatment.Rectangle
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
+            val blurredPreview = com.example.ui.components.rememberBlurredDrawableBitmap(
+                resId = previewRes,
+                intensity = settings.glassIntensity,
+                enabled = isBlurEnabled
             )
+            if (blurredPreview != null) {
+                Image(
+                    bitmap = blurredPreview,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = previewRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(
+                                    radius = blurRadiusDp,
+                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            }
             val scrimAlpha = if (isBlurEnabled) {
                 MetroGlassStyle.blurBackdropScrimAlpha(
                     intensity = settings.glassIntensity,
-                    supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    supportsNativeBlur = blurredPreview != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 )
             } else {
                 0.16f

@@ -220,9 +220,7 @@ fun MetroTileView(
     val borderWidth = if (isHighlightedBorder) 2.dp else 1.dp
 
     val combinedScale = editScale * motion.flipDepthScale * motion.pulseScale
-    val showBackByPhase = tile.liveTileEnabled &&
-        (effectiveTilePhase % 2 == 1) &&
-        motion.effectiveAnimation != LiveTileAnimationType.STATIC
+    val showBackByUpdate = motion.showUpdatedFace
 
     Box(
         modifier = modifier
@@ -312,29 +310,11 @@ fun MetroTileView(
                 )
 
                 tile.tileType == TileType.CONTACT && contacts.isNotEmpty() -> {
-                    LiveTileFaceSwitcher(
-                        effectiveAnimation = motion.effectiveAnimation,
-                        showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
-                            motion.showFlippedBackFace
-                        } else {
-                            showBackByPhase
-                        },
-                        front = {
-                            PeopleLiveTileFrontFace(
-                                tile = tile,
-                                contacts = contacts,
-                                settings = settings,
-                                tilePhase = effectiveTilePhase
-                            )
-                        },
-                        back = {
-                            PeopleLiveTileBackFace(
-                                tile = tile,
-                                contacts = contacts,
-                                settings = settings,
-                                tilePhase = effectiveTilePhase
-                            )
-                        }
+                    PeopleLiveTileFrontFace(
+                        tile = tile,
+                        contacts = contacts,
+                        settings = settings,
+                        tilePhase = effectiveTilePhase
                     )
                 }
 
@@ -357,7 +337,7 @@ fun MetroTileView(
                             payload = livePayload,
                             settings = settings,
                             tilePhase = effectiveTilePhase,
-                            showCaptionPeek = showBackByPhase
+                            showCaptionPeek = showBackByUpdate
                         )
                     }
                 }
@@ -368,7 +348,7 @@ fun MetroTileView(
                         showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
                             motion.showFlippedBackFace
                         } else {
-                            showBackByPhase
+                            showBackByUpdate
                         },
                         front = {
                             ClockLiveTileContent(
@@ -399,7 +379,7 @@ fun MetroTileView(
                             showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
                                 motion.showFlippedBackFace
                             } else {
-                                showBackByPhase
+                                showBackByUpdate
                             },
                             front = {
                                 StandardTileFrontFace(

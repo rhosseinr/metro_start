@@ -1,18 +1,39 @@
 package com.example.ui.components
 
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.os.Build
+import android.view.WindowManager
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.LauncherSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * Shared visual tokens & helpers for MetroStart's frosted acrylic Glass Mode.
@@ -177,4 +198,191 @@ fun Modifier.metroGlassSurface(
             width = borderWidth,
             highlighted = highlighted
         )
+}
+
+/**
+ * Returns whether Android 12+ cross-window background blur is currently active on this device.
+ */
+@Composable
+fun rememberIsCrossWindowBlurEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            wm?.isCrossWindowBlurEnabled == true
+        } else {
+            false
+        }
+    }
+}
+
+/**
+ * Generates a downscaled, smoothly blurred [ImageBitmap] for real frosted glass backgrounds
+ * that renders identically across all Android versions (API 24+) and emulators/GPUs.
+ */
+@Composable
+fun rememberBlurredDrawableBitmap(
+    @DrawableRes resId: Int,
+    intensity: Float,
+    enabled: Boolean
+): ImageBitmap? {
+    val context = LocalContext.current
+    var blurred by remember(resId, enabled) { mutableStateOf<ImageBitmap?>(null) }
+    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+
+    LaunchedEffect(resId, radiusBucket, enabled) {
+        if (!enabled) {
+            blurred = null
+            return@LaunchedEffect
+        }
+        blurred = withContext(Dispatchers.Default) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                val raw = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
+                val result = fastBlurBitmap(raw, radiusBucket)
+                if (raw !== result) raw.recycle()
+                result.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return blurred
+}
+
+/**
+ * Generates a downscaled, smoothly blurred [ImageBitmap] from a custom user wallpaper [uriString].
+ */
+@Composable
+fun rememberBlurredUriBitmap(
+    uriString: String?,
+    intensity: Float,
+    enabled: Boolean
+): ImageBitmap? {
+    val context = LocalContext.current
+    var blurred by remember(uriString, enabled) { mutableStateOf<ImageBitmap?>(null) }
+    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+
+    LaunchedEffect(uriString, radiusBucket, enabled) {
+        if (!enabled || uriString.isNullOrBlank()) {
+            blurred = null
+            return@LaunchedEffect
+        }
+        blurred = withContext(Dispatchers.Default) {
+            runCatching {
+                val uri = Uri.parse(uriString)
+                val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
+                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                } ?: return@runCatching null
+                val result = fastBlurBitmap(raw, radiusBucket)
+                if (raw !== result) raw.recycle()
+                result.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return blurred
+}
+
+/**
+ * Safely attempts to read and blur the current Android system wallpaper without requesting
+ * prohibited storage permissions. Returns null on Android 13+ devices that restrict direct
+ * wallpaper pixel access, letting the caller fall back to window blur + frosted acrylic veil.
+ */
+@Composable
+fun rememberBlurredSystemWallpaperBitmap(
+    intensity: Float,
+    enabled: Boolean
+): ImageBitmap? {
+    val context = LocalContext.current
+    var blurred by remember(enabled) { mutableStateOf<ImageBitmap?>(null) }
+    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+
+    LaunchedEffect(radiusBucket, enabled) {
+        if (!enabled) {
+            blurred = null
+            return@LaunchedEffect
+        }
+        blurred = withContext(Dispatchers.Default) {
+            runCatching {
+                val wm = WallpaperManager.getInstance(context)
+                val drawable = wm.peekDrawable() ?: wm.drawable ?: return@runCatching null
+                val raw = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                    drawable.bitmap
+                } else {
+                    val w = drawable.intrinsicWidth.coerceIn(64, 160)
+                    val h = drawable.intrinsicHeight.coerceIn(64, 320)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val canvas = AndroidCanvas(bmp)
+                    drawable.setBounds(0, 0, w, h)
+                    drawable.draw(canvas)
+                    bmp
+                }
+                fastBlurBitmap(raw, radiusBucket).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return blurred
+}
+
+/**
+ * Fast 3-pass box blur on a downscaled copy (~108px wide) producing a creamy Gaussian-like
+ * frosted glass bitmap in a few milliseconds on any Android version.
+ */
+private fun fastBlurBitmap(source: Bitmap, radius: Int): Bitmap {
+    val targetWidth = 108
+    val aspect = source.height.toFloat() / source.width.coerceAtLeast(1).toFloat()
+    val targetHeight = (targetWidth * aspect).roundToInt().coerceIn(64, 240)
+    val scaled = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
+    val w = scaled.width
+    val h = scaled.height
+    val pixels = IntArray(w * h)
+    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+    val temp = IntArray(w * h)
+    val r = radius.coerceIn(2, 20)
+
+    repeat(3) {
+        // Horizontal pass
+        for (y in 0 until h) {
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                var rs = 0
+                var gs = 0
+                var bs = 0
+                var count = 0
+                val xStart = (x - r).coerceAtLeast(0)
+                val xEnd = (x + r).coerceAtMost(w - 1)
+                for (i in xStart..xEnd) {
+                    val c = pixels[rowOffset + i]
+                    rs += (c shr 16) and 0xFF
+                    gs += (c shr 8) and 0xFF
+                    bs += c and 0xFF
+                    count++
+                }
+                temp[rowOffset + x] = (0xFF shl 24) or ((rs / count) shl 16) or ((gs / count) shl 8) or (bs / count)
+            }
+        }
+        // Vertical pass
+        for (x in 0 until w) {
+            for (y in 0 until h) {
+                var rs = 0
+                var gs = 0
+                var bs = 0
+                var count = 0
+                val yStart = (y - r).coerceAtLeast(0)
+                val yEnd = (y + r).coerceAtMost(h - 1)
+                for (j in yStart..yEnd) {
+                    val c = temp[j * w + x]
+                    rs += (c shr 16) and 0xFF
+                    gs += (c shr 8) and 0xFF
+                    bs += c and 0xFF
+                    count++
+                }
+                pixels[y * w + x] = (0xFF shl 24) or ((rs / count) shl 16) or ((gs / count) shl 8) or (bs / count)
+            }
+        }
+    }
+
+    val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    output.setPixels(pixels, 0, w, 0, 0, w, h)
+    if (scaled !== source) scaled.recycle()
+    return output
 }

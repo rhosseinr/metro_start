@@ -45,19 +45,9 @@ class LiveTileScheduler @Inject constructor() {
     fun start(scope: CoroutineScope) {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
-            var isFirstTick = true
             while (isActive) {
-                val stepMs = if (isFirstTick) {
-                    950L
-                } else {
-                    when (speed) {
-                        LiveTileSpeed.FAST -> 1050L
-                        LiveTileSpeed.NORMAL -> 1650L
-                        LiveTileSpeed.SLOW -> 2600L
-                    }
-                }
+                val stepMs = speed.baseIntervalMs.coerceAtLeast(2500L)
                 delay(stepMs)
-                isFirstTick = false
 
                 if (!shouldAnimate()) continue
 
@@ -65,11 +55,11 @@ class LiveTileScheduler @Inject constructor() {
                 if (candidates.isEmpty()) continue
 
                 tickCount++
-                // Advance staggered subset of tiles per tick based on deterministic hash bucket
+                // Advance a calm staggered subset of cycling tiles per tick
                 val bucketCount = when (speed) {
-                    LiveTileSpeed.FAST -> 3
-                    LiveTileSpeed.NORMAL -> 4
-                    LiveTileSpeed.SLOW -> 5
+                    LiveTileSpeed.FAST -> 2
+                    LiveTileSpeed.NORMAL -> 3
+                    LiveTileSpeed.SLOW -> 4
                 }
                 val activeBucket = (tickCount % bucketCount).toInt()
 

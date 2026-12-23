@@ -25,7 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -123,6 +126,7 @@ data class LiveTileMotionState(
     val effectiveAnimation: LiveTileAnimationType,
     val flipAngleDeg: Float,
     val showFlippedBackFace: Boolean,
+    val showUpdatedFace: Boolean,
     val flipDepthScale: Float,
     val flipShadeAlpha: Float,
     val pulseScale: Float,
@@ -131,8 +135,9 @@ data class LiveTileMotionState(
 )
 
 /**
- * Drives authentic Windows 10 Mobile 3D perspective tile flips and staggered breathing pulses
- * directly from the centralized [tilePhase] ticker (zero idle allocations, automatic pause).
+ * Drives authentic Windows 10 Mobile 3D perspective tile flips, slide transitions, and subtle
+ * luminous pulse sweeps strictly when a tile's real content actually updates (no idle spinning
+ * or pointless periodic pulsing on static tiles).
  */
 @Composable
 fun rememberLiveTileMotionState(
@@ -148,9 +153,10 @@ fun rememberLiveTileMotionState(
         !settings.performanceMode &&
         !isEditMode &&
         !tile.isFolder &&
-        tile.tileType != TileType.WIDGET
+        tile.tileType != TileType.WIDGET &&
+        tile.tileType != TileType.CONTACT
 
-    val effectiveAnim = remember(tile.id, tile.liveTileEnabled, tile.tileType, payload?.animationType, payload?.title, payload?.body, settings.liveTileEffectMode) {
+    val effectiveAnim = remember(tile.id, tile.liveTileEnabled, tile.tileType, payload?.animationType, payload?.title, payload?.body, settings.liveTileEffectMode, canAnimate) {
         if (canAnimate) {
             resolveEffectiveLiveTileAnimation(tile, payload, settings.liveTileEffectMode)
         } else {
@@ -158,38 +164,72 @@ fun rememberLiveTileMotionState(
         }
     }
 
-    val hasRichBackFace = (tile.tileType == TileType.CONTACT && hasContacts) || (payload != null && (
+    val hasRichBackFace = payload != null && (
         tile.tileType == TileType.CLOCK ||
             tile.tileType == TileType.CALENDAR ||
             tile.tileType == TileType.WEATHER ||
             tile.tileType == TileType.PHOTOS ||
             payload.title.isNotBlank() ||
             payload.body.isNotBlank()
-        ))
+        )
 
-    // 1. True 3D X-axis hinge flip angle on the whole tile surface
+    // Deterministic fingerprint of the tile's live content to detect real updates
+    val payloadSignature = remember(payload) {
+        if (payload == null) {
+            ""
+        } else {
+            "${payload.title}|${payload.body}|${payload.subtitle}|${payload.badgeCount}|${payload.imageUri.orEmpty()}|${payload.drawableResId ?: 0}"
+        }
+    }
+
+    // Tracks whether a real update arrived so we animate ONCE per update (never idly!)
+    var lastSignature by remember(tile.id) { mutableStateOf<String?>(null) }
+    var updateCount by remember(tile.id) { mutableIntStateOf(0) }
+    var showUpdatedFace by remember(tile.id) { mutableStateOf(false) }
+
+    LaunchedEffect(payloadSignature, canAnimate, hasRichBackFace) {
+        val previous = lastSignature
+        if (previous == null) {
+            lastSignature = payloadSignature
+            showUpdatedFace = false
+            return@LaunchedEffect
+        }
+        if (previous != payloadSignature) {
+            lastSignature = payloadSignature
+            if (canAnimate && payloadSignature.isNotEmpty()) {
+                updateCount++
+                if (hasRichBackFace) {
+                    showUpdatedFace = !showUpdatedFace
+                }
+            } else if (payloadSignature.isEmpty()) {
+                showUpdatedFace = false
+            }
+        }
+    }
+
+    // 1. True 3D X-axis hinge flip angle driven strictly by real content updates
     val targetFlipAngle = when {
         !canAnimate || effectiveAnim != LiveTileAnimationType.FLIP_3D -> 0f
-        hasRichBackFace -> if (tilePhase % 2 == 1) 180f else 0f
+        hasRichBackFace && showUpdatedFace -> 180f
         else -> 0f
     }
 
     val twoFaceFlipAngle by animateFloatAsState(
         targetValue = targetFlipAngle,
-        animationSpec = tween(durationMillis = 640, easing = WindowsFlipEasing),
+        animationSpec = tween(durationMillis = 600, easing = WindowsFlipEasing),
         label = "windowsTileFlip3d"
     )
 
-    // For standard app tiles without a back payload in FLIP_3D mode: crisp 360° single-turn flip on tick
+    // One-shot crisp 360° flip when a badge-only or non-back-face tile receives a real update in FLIP_3D mode
     val fullTurnFlip = remember(tile.id) { Animatable(0f) }
 
-    // 2. Metro breathing pulse + diagonal luminous sweep triggered on staggered tilePhase ticks
+    // 2. One-shot Metro breathing pulse + diagonal luminous sweep triggered strictly on real updates
     val pulseScaleAnim = remember(tile.id) { Animatable(1f) }
     val pulseSweepAnim = remember(tile.id) { Animatable(-0.6f) }
     val pulseGlowAnim = remember(tile.id) { Animatable(0f) }
 
-    LaunchedEffect(tilePhase, canAnimate, effectiveAnim, hasRichBackFace) {
-        if (!canAnimate || tilePhase <= 0) {
+    LaunchedEffect(updateCount, canAnimate, effectiveAnim, hasRichBackFace) {
+        if (!canAnimate || updateCount <= 0) {
             pulseScaleAnim.snapTo(1f)
             pulseGlowAnim.snapTo(0f)
             fullTurnFlip.snapTo(0f)
@@ -197,37 +237,36 @@ fun rememberLiveTileMotionState(
         }
 
         if (effectiveAnim == LiveTileAnimationType.FLIP_3D && !hasRichBackFace) {
-            // Perform a smooth 360° Windows tumble flip
             fullTurnFlip.snapTo(0f)
             launch {
                 fullTurnFlip.animateTo(
                     targetValue = 360f,
-                    animationSpec = tween(durationMillis = 740, easing = WindowsFlipEasing)
+                    animationSpec = tween(durationMillis = 680, easing = WindowsFlipEasing)
                 )
                 fullTurnFlip.snapTo(0f)
             }
         }
 
         val shouldPulse = effectiveAnim == LiveTileAnimationType.PULSE ||
-            (settings.liveTileEffectMode == LiveTileEffectMode.WINDOWS_MIXED && !hasRichBackFace) ||
-            (effectiveAnim == LiveTileAnimationType.SLIDE_UP)
+            effectiveAnim == LiveTileAnimationType.SLIDE_UP ||
+            (settings.liveTileEffectMode == LiveTileEffectMode.WINDOWS_MIXED && !hasRichBackFace)
 
         if (shouldPulse) {
-            val peakScale = if (effectiveAnim == LiveTileAnimationType.PULSE) 1.036f else 1.022f
-            val peakGlow = if (effectiveAnim == LiveTileAnimationType.PULSE) 1f else 0.7f
+            val peakScale = if (effectiveAnim == LiveTileAnimationType.PULSE) 1.035f else 1.02f
+            val peakGlow = if (effectiveAnim == LiveTileAnimationType.PULSE) 1f else 0.65f
             launch {
                 pulseScaleAnim.snapTo(1f)
-                pulseScaleAnim.animateTo(peakScale, tween(260, easing = FastOutSlowInEasing))
-                pulseScaleAnim.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+                pulseScaleAnim.animateTo(peakScale, tween(240, easing = FastOutSlowInEasing))
+                pulseScaleAnim.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
             }
             launch {
                 pulseSweepAnim.snapTo(-0.5f)
-                pulseSweepAnim.animateTo(1.5f, tween(700, easing = FastOutSlowInEasing))
+                pulseSweepAnim.animateTo(1.5f, tween(640, easing = FastOutSlowInEasing))
             }
             launch {
                 pulseGlowAnim.snapTo(0f)
-                pulseGlowAnim.animateTo(peakGlow, tween(240, easing = FastOutSlowInEasing))
-                pulseGlowAnim.animateTo(0f, tween(480, easing = FastOutSlowInEasing))
+                pulseGlowAnim.animateTo(peakGlow, tween(220, easing = FastOutSlowInEasing))
+                pulseGlowAnim.animateTo(0f, tween(440, easing = FastOutSlowInEasing))
             }
         }
     }
@@ -250,6 +289,7 @@ fun rememberLiveTileMotionState(
         effectiveAnimation = effectiveAnim,
         flipAngleDeg = activeFlipAngle,
         showFlippedBackFace = showFlippedBackFace,
+        showUpdatedFace = canAnimate && hasRichBackFace && showUpdatedFace,
         flipDepthScale = flipDepthScale,
         flipShadeAlpha = flipShadeAlpha,
         pulseScale = pulseScaleAnim.value,

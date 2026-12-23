@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         viewModel.onLauncherResumed(isPowerSave = pm.isPowerSaveMode)
         applySystemStatusBarVisibility(hideSystemStatusBar)
+        applySystemWallpaperBlur(lastRequestedSystemBlurPx)
     }
 
     override fun onPause() {

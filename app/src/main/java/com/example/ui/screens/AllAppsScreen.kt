@@ -133,7 +133,7 @@ fun AllAppsScreen(
     val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
     val isBlurMode = hasActiveBackground && settings.glassModeEnabled && !settings.performanceMode
     val scrimColor = when {
-        isBlurMode -> MaterialTheme.colorScheme.background.copy(alpha = 0.56f)
+        isBlurMode -> MaterialTheme.colorScheme.background.copy(alpha = 0.40f)
         hasActiveBackground -> MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
         else -> MaterialTheme.colorScheme.background
     }
@@ -144,7 +144,7 @@ fun AllAppsScreen(
             .background(if (useSystemWallpaper) Color.Transparent else MaterialTheme.colorScheme.background)
             .testTag("all_apps_screen")
     ) {
-        if (hasActiveBackground && !useSystemWallpaper) {
+        if (hasActiveBackground && (!useSystemWallpaper || isBlurMode)) {
             StartWallpaperLayer(
                 settings = settings,
                 parallaxOffsetY = 0f

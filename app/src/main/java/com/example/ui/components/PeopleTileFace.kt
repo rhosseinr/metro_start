@@ -1,26 +1,24 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,11 +37,27 @@ import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
+import kotlin.math.abs
+
+private val PeopleSlideEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+
+private val PeopleInitialColors = listOf(
+    Color(0xFF00ABA9), // Teal
+    Color(0xFFD80073), // Magenta
+    Color(0xFFF09609), // Amber
+    Color(0xFF339933), // Metro Green
+    Color(0xFF8CBF26), // Lime
+    Color(0xFF1BA1E2), // Cyan
+    Color(0xFFA200FF), // Violet
+    Color(0xFFE51400), // Crimson
+    Color(0xFF008A00)  // Emerald
+)
 
 /**
- * Authentic Windows 10 Mobile People / Contacts Live Tile front face:
- * Renders a crisp mosaic of circular contact avatars (photos or initials) that rotate smoothly
- * across the user's real device contacts on every [tilePhase] tick.
+ * Authentic Windows 10 Mobile People Live Tile:
+ * - Lush edge-to-edge mosaic of borderless circular contact portraits (zero thick white rings)
+ * - Exact proportional grid filling the tile cleanly (2x2 Small, 3x3 Medium, 6x3 Wide, 5x5 Large)
+ * - Only cycles 1 circle slot at a time with a smooth vertical shutter slide when contacts exceed visible slots
  */
 @Composable
 fun PeopleLiveTileFrontFace(
@@ -61,61 +75,78 @@ fun PeopleLiveTileFrontFace(
         }
         TileSize.MEDIUM -> {
             cols = 3
-            rows = 2
+            rows = 3
         }
         TileSize.WIDE -> {
-            cols = 5
-            rows = 2
+            cols = 6
+            rows = 3
         }
         TileSize.LARGE -> {
-            cols = 4
-            rows = 3
+            cols = 5
+            rows = 5
         }
     }
     val slots = cols * rows
     val showLabel = tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles
-    val bottomPadding = if (showLabel) 20.dp else 4.dp
+    val outerPad = if (tile.size == TileSize.SMALL) 3.dp else 4.dp
+    val gap = if (tile.size == TileSize.SMALL) 2.5.dp else 3.5.dp
+    val shouldCycle = tile.liveTileEnabled && contacts.size > slots
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(
-                    start = if (tile.size == TileSize.SMALL) 4.dp else 7.dp,
-                    end = if (tile.size == TileSize.SMALL) 4.dp else 7.dp,
-                    top = if (tile.size == TileSize.SMALL) 4.dp else 7.dp,
-                    bottom = if (tile.size == TileSize.SMALL) 4.dp else bottomPadding
-                ),
-            verticalArrangement = Arrangement.spacedBy(if (tile.size == TileSize.SMALL) 3.dp else 5.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(outerPad),
+            contentAlignment = Alignment.Center
         ) {
-            for (r in 0 until rows) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (tile.size == TileSize.SMALL) 3.dp else 5.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (c in 0 until cols) {
-                        val slotIdx = r * cols + c
-                        val contactIdx = (slotIdx + tilePhase) % contacts.size
-                        val contact = contacts[contactIdx]
+            val circleW = (maxWidth - gap * (cols - 1)) / cols
+            val circleH = (maxHeight - gap * (rows - 1)) / rows
+            val diameter = minOf(circleW, circleH).coerceAtLeast(8.dp)
 
-                        AnimatedContent(
-                            targetState = contact,
-                            transitionSpec = {
-                                (fadeIn(tween(360)) + scaleIn(tween(360), initialScale = 0.85f))
-                                    .togetherWith(fadeOut(tween(260)) + scaleOut(tween(260), targetScale = 0.85f))
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f),
-                            label = "peopleSlot_${r}_$c"
-                        ) { targetContact ->
-                            ContactCircleAvatar(
-                                contact = targetContact,
-                                isSmallTile = tile.size == TileSize.SMALL,
-                                modifier = Modifier.fillMaxSize()
-                            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                for (r in 0 until rows) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (c in 0 until cols) {
+                            val slotIdx = r * cols + c
+                            // Rotate exactly one circle per calm tick using a step coprime to 4, 9, 18, and 25
+                            val effectiveShift = if (shouldCycle) {
+                                val fullRounds = tilePhase / slots
+                                val rem = tilePhase % slots
+                                val slotOrder = (slotIdx * 7) % slots
+                                val slotCycles = fullRounds + if (slotOrder < rem) 1 else 0
+                                slotCycles * slots
+                            } else {
+                                0
+                            }
+                            val contactIdx = (slotIdx + effectiveShift) % contacts.size
+                            val contact = contacts[contactIdx]
+
+                            Box(
+                                modifier = Modifier
+                                    .size(diameter)
+                                    .clip(CircleShape)
+                            ) {
+                                AnimatedContent(
+                                    targetState = contact,
+                                    transitionSpec = {
+                                        (slideInVertically(tween(420, easing = PeopleSlideEasing)) { it } + fadeIn(tween(260)))
+                                            .togetherWith(slideOutVertically(tween(420, easing = PeopleSlideEasing)) { -it } + fadeOut(tween(220)))
+                                    },
+                                    label = "peopleCircle_${r}_$c"
+                                ) { targetContact ->
+                                    ContactCircleAvatar(
+                                        contact = targetContact,
+                                        isSmallCircle = diameter < 26.dp,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -130,7 +161,7 @@ fun PeopleLiveTileFrontFace(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))
                         )
                     )
             )
@@ -149,103 +180,10 @@ fun PeopleLiveTileFrontFace(
     }
 }
 
-/**
- * Back/live face of the People tile highlighting a featured contact with photo & name.
- */
-@Composable
-fun PeopleLiveTileBackFace(
-    tile: TileItem,
-    contacts: List<ContactPreviewItem>,
-    settings: LauncherSettings,
-    tilePhase: Int
-) {
-    val featured = contacts[tilePhase % contacts.size]
-    val showLabel = tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(if (tile.size == TileSize.SMALL) 5.dp else 10.dp)
-    ) {
-        if (tile.size == TileSize.SMALL) {
-            ContactCircleAvatar(
-                contact = featured,
-                isSmallTile = false,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp)
-            )
-        } else if (tile.size == TileSize.WIDE) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ContactCircleAvatar(
-                    contact = featured,
-                    isSmallTile = false,
-                    modifier = Modifier.size(56.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = featured.displayName,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${contacts.size} contacts",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = if (showLabel) 14.dp else 0.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                ContactCircleAvatar(
-                    contact = featured,
-                    isSmallTile = false,
-                    modifier = Modifier.size(if (tile.size == TileSize.LARGE) 78.dp else 44.dp)
-                )
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    text = featured.displayName,
-                    color = Color.White,
-                    fontSize = if (tile.size == TileSize.LARGE) 15.sp else 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (showLabel && tile.size != TileSize.SMALL) {
-            Text(
-                text = tile.label,
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
-        }
-    }
-}
-
 @Composable
 private fun ContactCircleAvatar(
     contact: ContactPreviewItem,
-    isSmallTile: Boolean,
+    isSmallCircle: Boolean,
     modifier: Modifier = Modifier
 ) {
     val initial = contact.displayName
@@ -254,12 +192,12 @@ private fun ContactCircleAvatar(
         ?.uppercaseChar()
         ?.toString()
         ?: "?"
+    val tintColor = PeopleInitialColors[abs(contact.displayName.hashCode()) % PeopleInitialColors.size]
 
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.24f), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape),
+            .background(tintColor.copy(alpha = 0.88f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (!contact.photoThumbUri.isNullOrBlank()) {
@@ -273,8 +211,8 @@ private fun ContactCircleAvatar(
             Text(
                 text = initial,
                 color = Color.White,
-                fontSize = if (isSmallTile) 9.sp else 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = if (isSmallCircle) 9.sp else 12.sp,
+                fontWeight = FontWeight.Normal,
                 maxLines = 1
             )
         }

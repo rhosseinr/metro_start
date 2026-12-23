@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -9,7 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -32,11 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MotionPhotosOff
-import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +46,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +57,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -80,6 +77,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -105,10 +103,13 @@ import com.example.ui.components.MetroTileView
 import com.example.ui.components.SELECTED_TILE_OVERLAY_PAD_DP
 import com.example.ui.components.SelectedTileEditOverlay
 import com.example.ui.components.metroTopBarPadding
+import com.example.ui.components.rememberBlurredDrawableBitmap
+import com.example.ui.components.rememberBlurredSystemWallpaperBitmap
+import com.example.ui.components.rememberBlurredUriBitmap
+import com.example.ui.components.rememberIsCrossWindowBlurEnabled
 import com.example.ui.components.rememberWindowsStatusBarHeight
 import com.example.widget.MetroWidgetHost
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -200,9 +201,11 @@ fun StartScreen(
     val hasActiveBackground = settings.showBackgroundPicture &&
         !settings.performanceMode &&
         settings.wallpaperMode != WallpaperMode.NONE
+    val isBlurMode = hasActiveBackground && settings.glassModeEnabled && !settings.performanceMode
     val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
     val isTilesOnlyMode = hasActiveBackground && settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
+    val supportsNativeCrossWindowBlur = rememberIsCrossWindowBlurEnabled()
 
     val pullTriggerPx = with(density) { 58.dp.toPx() }
     val swipeDownEnabled = !isEditMode && expandedFolderId == null
@@ -270,8 +273,8 @@ fun StartScreen(
             }
             .testTag("start_screen_root")
     ) {
-        // 1. Parallax Start Background Picture (system wallpaper renders behind transparent window directly)
-        if (hasActiveBackground && !useSystemWallpaper) {
+        // 1. Parallax Start Background Picture (also renders blurred bitmap fallback for SYSTEM_WALLPAPER in Glass Mode)
+        if (hasActiveBackground && (!useSystemWallpaper || isBlurMode)) {
             val parallaxShiftPx = if (settings.parallaxEnabled) {
                 -(scrollState.value * 0.28f).coerceAtMost(240f)
             } else {
@@ -343,12 +346,11 @@ fun StartScreen(
                     }
                 }
             } else {
-                // Subtle readability scrim; when Background Blur mode is on, adapts cleanly for API 31+ native blur vs fallback softening
-                val isBlurMode = settings.glassModeEnabled && !settings.performanceMode
+                // Subtle readability scrim; when Background Blur mode is on, adapts cleanly for real blur vs fallback frosted veil
                 val scrimAlpha = if (isBlurMode) {
                     MetroGlassStyle.blurBackdropScrimAlpha(
                         intensity = settings.glassIntensity,
-                        supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        supportsNativeBlur = !useSystemWallpaper || supportsNativeCrossWindowBlur
                     )
                 } else {
                     0.22f
@@ -426,14 +428,29 @@ fun StartScreen(
                 }
             }
 
-            // Report only visible tiles with Live Tile enabled to centralized LiveTileScheduler
-            LaunchedEffect(tiles, scrollState.value, viewportHeightPx) {
+            // Report only visible tiles that genuinely cycle on a calm timer (Photos carousel & People mosaic with overflow contacts).
+            // All other tiles animate strictly when their real payload actually updates.
+            LaunchedEffect(tiles, contacts.size, settings.photoTileUris.size, scrollState.value, viewportHeightPx) {
                 val topPx = scrollState.value.toFloat()
                 val bottomPx = topPx + viewportHeightPx
                 val visible = tiles.filter { tile ->
                     if (!tile.liveTileEnabled || tile.isFolder || tile.tileType == TileType.WIDGET) {
                         return@filter false
                     }
+                    val canCycle = when (tile.tileType) {
+                        TileType.PHOTOS -> settings.photoTileUris.size != 1
+                        TileType.CONTACT -> {
+                            val slots = when (tile.size) {
+                                TileSize.SMALL -> 4
+                                TileSize.MEDIUM -> 9
+                                TileSize.WIDE -> 18
+                                TileSize.LARGE -> 25
+                            }
+                            contacts.size > slots
+                        }
+                        else -> false
+                    }
+                    if (!canCycle) return@filter false
                     val yStart = tile.row * stridePx
                     val yEnd = yStart + tile.size.rowSpan * stridePx
                     yEnd >= topPx && yStart <= bottomPx
@@ -449,178 +466,6 @@ fun StartScreen(
                     .padding(horizontal = sideMarginDp)
             ) {
                 Spacer(Modifier.height(6.dp))
-
-                // Windows 10 Mobile Edit Mode action & direct resize strip
-                AnimatedVisibility(visible = isEditMode) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .background(Color.Black.copy(alpha = 0.84f), RectangleShape)
-                            .border(1.dp, accentColor)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                if (selectedTile != null) {
-                                    Text(
-                                        text = "${selectedTile.label} · ${selectedTile.size.displayName} (${selectedTile.size.colSpan}×${selectedTile.size.rowSpan})",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.edit_mode_hint),
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontSize = 10.sp,
-                                    maxLines = 2
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (selectedTile != null && !selectedTile.isFolder && selectedTile.tileType != TileType.WIDGET) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .background(
-                                                if (selectedTile.liveTileEnabled) {
-                                                    accentColor.copy(alpha = 0.28f)
-                                                } else {
-                                                    Color.White.copy(alpha = 0.10f)
-                                                },
-                                                RectangleShape
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (selectedTile.liveTileEnabled) accentColor else Color.White.copy(alpha = 0.3f),
-                                                RectangleShape
-                                            )
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onToggleTileLive(selectedTile.id, !selectedTile.liveTileEnabled)
-                                            }
-                                            .padding(horizontal = 10.dp)
-                                            .testTag("edit_mode_live_toggle")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (selectedTile.liveTileEnabled) {
-                                                Icons.Default.MotionPhotosOn
-                                            } else {
-                                                Icons.Default.MotionPhotosOff
-                                            },
-                                            contentDescription = stringResource(
-                                                if (selectedTile.liveTileEnabled) R.string.live_tile_off else R.string.live_tile_on
-                                            ),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = stringResource(
-                                                if (selectedTile.liveTileEnabled) {
-                                                    R.string.live_tile_edit_label_on
-                                                } else {
-                                                    R.string.live_tile_edit_label_off
-                                                }
-                                            ),
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .background(accentColor)
-                                        .clickable(onClick = onExitEditMode)
-                                        .padding(horizontal = 12.dp)
-                                        .testTag("edit_mode_done_button")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = stringResource(R.string.edit_mode_done),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.edit_mode_done),
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-
-                        if (selectedTile != null) {
-                            val allowedSizes = if (selectedTile.isFolder) {
-                                TileSize.allowedForFolder()
-                            } else {
-                                TileSize.allowedForTile(unitColumns)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                allowedSizes.forEach { sizeOption ->
-                                    val active = sizeOption == selectedTile.size
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .background(
-                                                if (active) accentColor else Color.White.copy(alpha = 0.12f),
-                                                RectangleShape
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (active) Color.White else Color.White.copy(alpha = 0.22f),
-                                                RectangleShape
-                                            )
-                                            .clickable {
-                                                if (!active) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onResizeTile(selectedTile.id, sizeOption)
-                                                }
-                                            }
-                                            .testTag("edit_mode_size_${sizeOption.name.lowercase()}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(
-                                                text = sizeOption.displayName,
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = "${sizeOption.colSpan}×${sizeOption.rowSpan}",
-                                                color = Color.White.copy(alpha = if (active) 0.92f else 0.6f),
-                                                fontSize = 9.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
                 // Tile grid canvas with precomputed exact coordinates
                 val canvasHeightDp = with(density) {
@@ -892,31 +737,54 @@ fun StartScreen(
             }
             }
 
-            // Bottom icon-only "All apps" trigger beneath the Start tile grid
+            // Authentic Windows 10 Mobile "All apps ->" trigger aligned at bottom-end beneath the tile grid
+            val isRtl = layoutDirection == LayoutDirection.Rtl
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
+                    .widthIn(max = 600.dp)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clickable(onClick = onOpenAllApps)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onOpenAllApps)
+                        .padding(horizontal = 6.dp)
                         .testTag("start_all_apps_button"),
-                    contentAlignment = Alignment.Center
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
+                    Text(
+                        text = stringResource(R.string.all_apps),
+                        color = headerFg.copy(alpha = 0.92f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Light
+                    )
+                    // Hairline Windows 10 Mobile right chevron/arrow (mirrors cleanly in RTL)
+                    Canvas(
                         modifier = Modifier
-                            .size(34.dp)
-                            .border(1.5.dp, headerFg.copy(alpha = 0.9f), RectangleShape),
-                        contentAlignment = Alignment.Center
+                            .size(16.dp)
+                            .graphicsLayer { scaleX = if (isRtl) -1f else 1f }
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = stringResource(R.string.all_apps),
-                            tint = headerFg,
-                            modifier = Modifier.size(18.dp)
+                        val strokeW = 1.4.dp.toPx()
+                        val cy = size.height / 2f
+                        drawLine(
+                            color = headerFg.copy(alpha = 0.92f),
+                            start = Offset(1.dp.toPx(), cy),
+                            end = Offset(size.width - 1.5.dp.toPx(), cy),
+                            strokeWidth = strokeW,
+                            cap = StrokeCap.Round
+                        )
+                        val headPath = Path().apply {
+                            moveTo(size.width - 6.dp.toPx(), cy - 4.8.dp.toPx())
+                            lineTo(size.width - 1.2.dp.toPx(), cy)
+                            lineTo(size.width - 6.dp.toPx(), cy + 4.8.dp.toPx())
+                        }
+                        drawPath(
+                            path = headPath,
+                            color = headerFg.copy(alpha = 0.92f),
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
                 }
@@ -962,61 +830,162 @@ internal fun StartWallpaperLayer(
     }
     val scale = if (isBlurEnabled) 1.18f else 1.12f
 
-    val modifier = Modifier
+    val transformModifier = Modifier
         .fillMaxSize()
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
             translationY = parallaxOffsetY
         }
-        .then(
-            if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(
-                    radius = blurRadiusDp,
-                    edgeTreatment = BlurredEdgeTreatment.Rectangle
-                )
-            } else {
-                Modifier
-            }
-        )
+
+    val renderBlurModifier = transformModifier.then(
+        if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Modifier.blur(
+                radius = blurRadiusDp,
+                edgeTreatment = BlurredEdgeTreatment.Rectangle
+            )
+        } else {
+            Modifier
+        }
+    )
 
     when (settings.wallpaperMode) {
-        WallpaperMode.BUILTIN_HERO -> Image(
-            painter = painterResource(id = R.drawable.img_wallpaper_hero),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-        WallpaperMode.BUILTIN_AURORA -> Image(
-            painter = painterResource(id = R.drawable.img_wallpaper_aurora),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-        WallpaperMode.BUILTIN_SUNSET -> Image(
-            painter = painterResource(id = R.drawable.img_wallpaper_sunset),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-        WallpaperMode.CUSTOM_URI -> {
-            if (!settings.customWallpaperUri.isNullOrBlank()) {
-                AsyncImage(
-                    model = settings.customWallpaperUri,
+        WallpaperMode.BUILTIN_HERO -> {
+            val blurred = rememberBlurredDrawableBitmap(
+                resId = R.drawable.img_wallpaper_hero,
+                intensity = settings.glassIntensity,
+                enabled = isBlurEnabled
+            )
+            if (blurred != null) {
+                Image(
+                    bitmap = blurred,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = modifier
+                    modifier = transformModifier
                 )
             } else {
                 Image(
                     painter = painterResource(id = R.drawable.img_wallpaper_hero),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = modifier
+                    modifier = renderBlurModifier
                 )
             }
         }
-        WallpaperMode.SYSTEM_WALLPAPER, WallpaperMode.NONE -> Unit
+        WallpaperMode.BUILTIN_AURORA -> {
+            val blurred = rememberBlurredDrawableBitmap(
+                resId = R.drawable.img_wallpaper_aurora,
+                intensity = settings.glassIntensity,
+                enabled = isBlurEnabled
+            )
+            if (blurred != null) {
+                Image(
+                    bitmap = blurred,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = transformModifier
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.img_wallpaper_aurora),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = renderBlurModifier
+                )
+            }
+        }
+        WallpaperMode.BUILTIN_SUNSET -> {
+            val blurred = rememberBlurredDrawableBitmap(
+                resId = R.drawable.img_wallpaper_sunset,
+                intensity = settings.glassIntensity,
+                enabled = isBlurEnabled
+            )
+            if (blurred != null) {
+                Image(
+                    bitmap = blurred,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = transformModifier
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.img_wallpaper_sunset),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = renderBlurModifier
+                )
+            }
+        }
+        WallpaperMode.CUSTOM_URI -> {
+            if (!settings.customWallpaperUri.isNullOrBlank()) {
+                val blurred = rememberBlurredUriBitmap(
+                    uriString = settings.customWallpaperUri,
+                    intensity = settings.glassIntensity,
+                    enabled = isBlurEnabled
+                )
+                if (blurred != null) {
+                    Image(
+                        bitmap = blurred,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = transformModifier
+                    )
+                } else {
+                    AsyncImage(
+                        model = settings.customWallpaperUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = renderBlurModifier
+                    )
+                }
+            } else {
+                val blurred = rememberBlurredDrawableBitmap(
+                    resId = R.drawable.img_wallpaper_hero,
+                    intensity = settings.glassIntensity,
+                    enabled = isBlurEnabled
+                )
+                if (blurred != null) {
+                    Image(
+                        bitmap = blurred,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = transformModifier
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_wallpaper_hero),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = renderBlurModifier
+                    )
+                }
+            }
+        }
+        WallpaperMode.SYSTEM_WALLPAPER -> {
+            if (isBlurEnabled) {
+                val blurredSys = rememberBlurredSystemWallpaperBitmap(
+                    intensity = settings.glassIntensity,
+                    enabled = true
+                )
+                if (blurredSys != null) {
+                    Image(
+                        bitmap = blurredSys,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = transformModifier
+                    )
+                } else {
+                    // Fallback frosted veil over the transparent window when Android 13+ blocks direct wallpaper pixel reads
+                    val k = settings.glassIntensity.coerceIn(0.2f, 1.0f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = 0.06f + 0.08f * k))
+                    )
+                }
+            }
+        }
+        WallpaperMode.NONE -> Unit
     }
 }
 
