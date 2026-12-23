@@ -75,9 +75,18 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_CONTACTS" />
         </intent>
+        <package android:name="com.google.android.apps.photos" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_GALLERY" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="image/*" />
         </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />

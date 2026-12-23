@@ -48,6 +48,7 @@ import com.example.data.icon.TileIconCache
 import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
+import com.example.domain.model.TileType
 
 /**
  * Per-tile and per-folder Windows 10 Mobile customization dialog:
@@ -74,7 +75,8 @@ fun TileCustomizationDialog(
     onDismiss: () -> Unit,
     iconCache: TileIconCache? = null,
     monochromeIcons: Boolean = true,
-    hideLabelsOnSmallTiles: Boolean = false
+    hideLabelsOnSmallTiles: Boolean = false,
+    onManageGooglePhotos: (() -> Unit)? = null
 ) {
     var label by remember(tile.id) { mutableStateOf(tile.label) }
     var selectedColor by remember(tile.id) { mutableStateOf(tile.customColorHex) }
@@ -325,6 +327,29 @@ fun TileCustomizationDialog(
                         onCheckedChange = { liveEnabled = it },
                         modifier = Modifier.testTag("tile_live_toggle")
                     )
+                }
+                if (tile.tileType == TileType.PHOTOS && onManageGooglePhotos != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .background(accent, RectangleShape)
+                            .clickable {
+                                onDismiss()
+                                onManageGooglePhotos()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("tile_customize_manage_google_photos"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.photos_tile_manage_button),
+                            color = onAccent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 

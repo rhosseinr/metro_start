@@ -1,15 +1,20 @@
 package com.example.ui.state
 
+import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.icon.TileIconCache
 import com.example.data.preferences.LauncherSettingsStore
 import com.example.data.repository.ContactsRepository
 import com.example.data.repository.DefaultAppCategory
 import com.example.data.repository.InstalledAppsRepository
 import com.example.data.repository.LiveTileRepository
+import com.example.data.repository.PhotoTileRepository
 import com.example.data.repository.StartLayoutRepository
+import com.example.ui.screens.SettingsSubcategory
 import com.example.domain.engine.AppListGroupingEngine
 import com.example.domain.engine.FuzzyAppSearchEngine
 import com.example.domain.engine.GroupedAppList
@@ -73,7 +78,10 @@ data class LauncherUiState(
     val statusBannerMessage: String? = null,
     val backupJsonDialogContent: String? = null,
     val contacts: List<ContactPreviewItem> = emptyList(),
-    val hasContactsPermission: Boolean = false
+    val hasContactsPermission: Boolean = false,
+    val isGooglePhotosInstalled: Boolean = false,
+    val isImportingPhotos: Boolean = false,
+    val initialSettingsSubcategory: SettingsSubcategory? = null
 )
 
 private data class LocalInteractionState(
@@ -87,14 +95,19 @@ private data class LocalInteractionState(
     val turnstileReturnToken: Int = 0,
     val statusBannerMessage: String? = null,
     val backupJsonDialogContent: String? = null,
-    val quickActionRefreshTick: Int = 0
+    val quickActionRefreshTick: Int = 0,
+    val isImportingPhotos: Boolean = false,
+    val isGooglePhotosInstalled: Boolean = false,
+    val initialSettingsSubcategory: SettingsSubcategory? = null
 )
 
 @HiltViewModel
 class LauncherViewModel @Inject constructor(
+    private val application: Application,
     private val startLayoutRepository: StartLayoutRepository,
     private val installedAppsRepository: InstalledAppsRepository,
     private val contactsRepository: ContactsRepository,
+    private val photoTileRepository: PhotoTileRepository,
     private val liveTileRepository: LiveTileRepository,
     private val settingsStore: LauncherSettingsStore,
     private val liveTileScheduler: LiveTileScheduler,
@@ -177,7 +190,10 @@ class LauncherViewModel @Inject constructor(
             statusBannerMessage = local.statusBannerMessage,
             backupJsonDialogContent = local.backupJsonDialogContent,
             contacts = notif.contacts,
-            hasContactsPermission = notif.hasContactsPermission
+            hasContactsPermission = notif.hasContactsPermission,
+            isGooglePhotosInstalled = local.isGooglePhotosInstalled,
+            isImportingPhotos = local.isImportingPhotos,
+            initialSettingsSubcategory = local.initialSettingsSubcategory
         )
     }.stateIn(
         scope = viewModelScope,
@@ -193,6 +209,7 @@ class LauncherViewModel @Inject constructor(
             installedAppsRepository.isInitialScanComplete.first { it }
             val apps = installedAppsRepository.apps.value
             startLayoutRepository.ensureDefaultLayoutSeeded(apps)
+            refreshGooglePhotosStatusAndPrune()
             liveTileRepository.refreshWeatherNow()
         }
 
@@ -201,6 +218,9 @@ class LauncherViewModel @Inject constructor(
             installedAppsRepository.apps.collect { apps ->
                 if (apps.isNotEmpty() && installedAppsRepository.isInitialScanComplete.value) {
                     startLayoutRepository.relinkUnboundDefaultTiles(apps)
+                    localState.update {
+                        it.copy(isGooglePhotosInstalled = photoTileRepository.isGooglePhotosInstalled())
+                    }
                 }
             }
         }
@@ -227,7 +247,8 @@ class LauncherViewModel @Inject constructor(
             it.copy(
                 isLaunchingApp = false,
                 turnstileReturnToken = it.turnstileReturnToken + 1,
-                quickActionRefreshTick = it.quickActionRefreshTick + 1
+                quickActionRefreshTick = it.quickActionRefreshTick + 1,
+                isGooglePhotosInstalled = photoTileRepository.isGooglePhotosInstalled()
             )
         }
     }
@@ -239,6 +260,86 @@ class LauncherViewModel @Inject constructor(
     fun openContactsApp() {
         if (!installedAppsRepository.launchCategoryFallback(DefaultAppCategory.CONTACTS)) {
             showBanner("Could not find a Contacts app")
+        }
+    }
+
+    fun openGooglePhotosApp() {
+        if (!installedAppsRepository.launchGooglePhotosOrGallery()) {
+            showBanner("Could not find Google Photos")
+        }
+    }
+
+    fun openPhotosTileSettings() {
+        localState.update {
+            it.copy(
+                activeOverlay = ActiveOverlay.SETTINGS,
+                initialSettingsSubcategory = SettingsSubcategory.PHOTOS_TILE,
+                quickActionRefreshTick = it.quickActionRefreshTick + 1
+            )
+        }
+    }
+
+    fun importLivePhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val current = settingsStore.settingsFlow.first().photoTileUris
+            if (current.size >= PhotoTileRepository.MAX_STORED_PHOTOS) {
+                showBanner(
+                    application.getString(
+                        R.string.photos_tile_limit_reached,
+                        PhotoTileRepository.MAX_STORED_PHOTOS
+                    )
+                )
+                return@launch
+            }
+            localState.update { it.copy(isImportingPhotos = true) }
+            val result = photoTileRepository.importPickedPhotos(
+                uris = uris,
+                existingUris = current,
+                maxTotalPhotos = PhotoTileRepository.MAX_STORED_PHOTOS
+            )
+            if (result.addedUris.isNotEmpty()) {
+                settingsStore.update { settings ->
+                    settings.copy(photoTileUris = settings.photoTileUris + result.addedUris)
+                }
+                showBanner(
+                    application.getString(R.string.photos_tile_banner_added, result.addedUris.size)
+                )
+            } else if (result.skippedDuplicates > 0) {
+                showBanner(application.getString(R.string.photos_tile_banner_duplicates))
+            } else if (result.failedCount > 0) {
+                showBanner(application.getString(R.string.photos_tile_banner_failed))
+            }
+            localState.update { it.copy(isImportingPhotos = false) }
+        }
+    }
+
+    fun removeLivePhoto(uriString: String) {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                current.copy(photoTileUris = current.photoTileUris.filterNot { it == uriString })
+            }
+            photoTileRepository.deleteLocalPhoto(uriString)
+        }
+    }
+
+    fun clearLivePhotos() {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(photoTileUris = emptyList()) }
+            photoTileRepository.clearAllLocalPhotos()
+            showBanner(application.getString(R.string.photos_tile_banner_cleared))
+        }
+    }
+
+    private suspend fun refreshGooglePhotosStatusAndPrune() {
+        val installed = photoTileRepository.isGooglePhotosInstalled()
+        localState.update { it.copy(isGooglePhotosInstalled = installed) }
+        val current = settingsStore.settingsFlow.first().photoTileUris
+        if (current.isNotEmpty()) {
+            val readable = photoTileRepository.filterReadableUris(current)
+            if (readable.size != current.size) {
+                settingsStore.update { it.copy(photoTileUris = readable) }
+            }
         }
     }
 
@@ -329,17 +430,26 @@ class LauncherViewModel @Inject constructor(
                     }
                 }
             }
+            TileType.PHOTOS -> {
+                if (photoTileRepository.isGooglePhotosInstalled()) {
+                    if (!installedAppsRepository.launchGooglePhotosOrGallery()) {
+                        openPhotosTileSettings()
+                    }
+                    return
+                }
+                if (tile.packageName.isNotBlank() && !tile.packageName.startsWith("builtin.")) {
+                    launchWithTurnstile(tile.packageName, tile.className, fallbackCategory = DefaultAppCategory.GALLERY)
+                } else if (!installedAppsRepository.launchCategoryFallback(DefaultAppCategory.GALLERY)) {
+                    openPhotosTileSettings()
+                }
+            }
             else -> {
                 val category = DefaultAppCategory.fromPackageOrType(tile.id, tile.packageName)
                 if (tile.packageName.isBlank() || tile.packageName.startsWith("builtin.")) {
                     if (category != null && installedAppsRepository.launchCategoryFallback(category)) {
                         return
                     }
-                    if (tile.tileType == TileType.PHOTOS) {
-                        openOverlay(ActiveOverlay.SETTINGS)
-                    } else {
-                        showBanner("Could not find an app for ${tile.label}")
-                    }
+                    showBanner("Could not find an app for ${tile.label}")
                     return
                 }
                 launchWithTurnstile(tile.packageName, tile.className, fallbackCategory = category)
@@ -501,13 +611,19 @@ class LauncherViewModel @Inject constructor(
         localState.update {
             it.copy(
                 activeOverlay = overlay,
+                initialSettingsSubcategory = null,
                 quickActionRefreshTick = it.quickActionRefreshTick + 1
             )
         }
     }
 
     fun closeOverlay() {
-        localState.update { it.copy(activeOverlay = ActiveOverlay.NONE) }
+        localState.update {
+            it.copy(
+                activeOverlay = ActiveOverlay.NONE,
+                initialSettingsSubcategory = null
+            )
+        }
     }
 
     fun onQuickActionClick(type: QuickActionType) {

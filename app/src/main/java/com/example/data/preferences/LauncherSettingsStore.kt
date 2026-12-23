@@ -66,6 +66,8 @@ class LauncherSettingsStore @Inject constructor(
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
         val WEATHER_LON = doublePreferencesKey("weather_lon")
         val PHOTO_TILE_URIS = stringPreferencesKey("photo_tile_uris")
+        val PHOTO_TILE_SHUFFLE = booleanPreferencesKey("photo_tile_shuffle")
+        val PHOTO_TILE_SHOW_CAPTION = booleanPreferencesKey("photo_tile_show_caption")
         val QUICK_ACTION_ORDER = stringPreferencesKey("quick_action_order")
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
     }
@@ -130,6 +132,8 @@ class LauncherSettingsStore @Inject constructor(
             weatherLat = prefs[Keys.WEATHER_LAT] ?: 47.6062,
             weatherLon = prefs[Keys.WEATHER_LON] ?: -122.3321,
             photoTileUris = photoUris,
+            photoTileShuffle = prefs[Keys.PHOTO_TILE_SHUFFLE] ?: false,
+            photoTileShowCaption = prefs[Keys.PHOTO_TILE_SHOW_CAPTION] ?: true,
             quickActionOrder = qaOrder,
             disabledLiveTilePackages = prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] ?: emptySet()
         )
@@ -175,6 +179,8 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.WEATHER_LAT] = next.weatherLat
             prefs[Keys.WEATHER_LON] = next.weatherLon
             prefs[Keys.PHOTO_TILE_URIS] = next.photoTileUris.joinToString("\n")
+            prefs[Keys.PHOTO_TILE_SHUFFLE] = next.photoTileShuffle
+            prefs[Keys.PHOTO_TILE_SHOW_CAPTION] = next.photoTileShowCaption
             prefs[Keys.QUICK_ACTION_ORDER] = next.quickActionOrder.joinToString(",") { it.name }
             prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] = next.disabledLiveTilePackages
         }

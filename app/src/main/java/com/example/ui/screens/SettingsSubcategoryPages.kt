@@ -22,12 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -62,6 +67,9 @@ import com.example.domain.model.TileType
 import com.example.domain.model.WallpaperMode
 import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.repository.PhotoTileRepository
 import com.example.ui.components.MetroGlassPaneOverlay
 import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.metroGlassBorder
@@ -105,7 +113,13 @@ fun SettingsSubcategoryContent(
     hasContactsPermission: Boolean = false,
     contactsCount: Int = 0,
     onOpenContactsApp: () -> Unit = {},
-    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> },
+    isGooglePhotosInstalled: Boolean = false,
+    isImportingPhotos: Boolean = false,
+    onPickFromGooglePhotos: () -> Unit = {},
+    onOpenGooglePhotosApp: () -> Unit = {},
+    onRemoveLivePhoto: (String) -> Unit = {},
+    onClearLivePhotos: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -886,28 +900,221 @@ fun SettingsSubcategoryContent(
 
             SettingsSubcategory.PHOTOS_TILE -> {
                 Text(
-                    text = "Photos Live Tile slideshow",
+                    text = stringResource(R.string.photos_tile_title),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Currently selected: ${settings.photoTileUris.size} photo(s). Uses the zero-permission Android Photo Picker without broad storage permissions.",
+                    text = stringResource(R.string.photos_tile_description),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
+
+                // Google Photos app status card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                        .border(
+                            width = 1.dp,
+                            color = if (isGooglePhotosInstalled) accent else MaterialTheme.colorScheme.outline,
+                            shape = RectangleShape
+                        )
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        tint = if (isGooglePhotosInstalled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isGooglePhotosInstalled) {
+                                R.string.photos_tile_google_installed
+                            } else {
+                                R.string.photos_tile_google_not_installed
+                            }
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (isImportingPhotos) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                            .border(1.dp, accent, RectangleShape)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.photos_tile_importing),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                if (isGooglePhotosInstalled) {
+                    MetroFlatButton(
+                        label = stringResource(R.string.photos_tile_add_google_button),
+                        accent = accent,
+                        onClick = onPickFromGooglePhotos,
+                        testTag = "setting_pick_google_photos"
+                    )
+                }
                 MetroFlatButton(
-                    label = "Pick photos for Live Tile",
+                    label = stringResource(R.string.photos_tile_add_picker_button),
                     accent = accent,
                     onClick = onPickLivePhotos,
                     testTag = "setting_pick_live_photos"
                 )
-                if (settings.photoTileUris.isNotEmpty()) {
+                if (isGooglePhotosInstalled) {
                     MetroFlatButton(
-                        label = "Clear selected photos (use built-in artwork)",
+                        label = stringResource(R.string.photos_tile_open_google_button),
                         accent = accent,
-                        onClick = { onUpdateSettings { it.copy(photoTileUris = emptyList()) } }
+                        onClick = onOpenGooglePhotosApp,
+                        testTag = "setting_open_google_photos_app"
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                MetroToggleRow(
+                    title = stringResource(R.string.photos_tile_shuffle_title),
+                    subtitle = stringResource(R.string.photos_tile_shuffle_subtitle),
+                    checked = settings.photoTileShuffle,
+                    onCheckedChange = { shuffle ->
+                        onUpdateSettings { it.copy(photoTileShuffle = shuffle) }
+                    },
+                    testTag = "setting_photos_shuffle"
+                )
+
+                MetroToggleRow(
+                    title = stringResource(R.string.photos_tile_caption_title),
+                    subtitle = stringResource(R.string.photos_tile_caption_subtitle),
+                    checked = settings.photoTileShowCaption,
+                    onCheckedChange = { showCaption ->
+                        onUpdateSettings { it.copy(photoTileShowCaption = showCaption) }
+                    },
+                    testTag = "setting_photos_caption"
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                if (settings.photoTileUris.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.photos_tile_empty_state),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                } else {
+                    Text(
+                        text = stringResource(
+                            R.string.photos_tile_selected_count,
+                            settings.photoTileUris.size,
+                            PhotoTileRepository.MAX_STORED_PHOTOS
+                        ),
+                        color = accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    // 3-column thumbnail grid with 48.dp remove buttons
+                    val rows = remember(settings.photoTileUris) {
+                        settings.photoTileUris.chunked(3)
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rows.forEachIndexed { rowIdx, rowUris ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowUris.forEachIndexed { colIdx, uri ->
+                                    val absoluteIndex = rowIdx * 3 + colIdx
+                                    val request = remember(context, uri) {
+                                        ImageRequest.Builder(context)
+                                            .data(uri)
+                                            .crossfade(true)
+                                            .error(R.drawable.img_wallpaper_hero)
+                                            .fallback(R.drawable.img_wallpaper_hero)
+                                            .build()
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                                            .clipToBounds()
+                                    ) {
+                                        AsyncImage(
+                                            model = request,
+                                            contentDescription = stringResource(
+                                                R.string.photos_tile_preview_cd,
+                                                absoluteIndex + 1
+                                            ),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        // 48.dp touch target for removing an individual photo
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(48.dp)
+                                                .clickable { onRemoveLivePhoto(uri) }
+                                                .testTag("remove_photo_$absoluteIndex"),
+                                            contentAlignment = Alignment.TopEnd
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(4.dp)
+                                                    .size(24.dp)
+                                                    .background(Color.Black.copy(alpha = 0.72f), RectangleShape)
+                                                    .border(1.dp, Color.White.copy(alpha = 0.8f), RectangleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = stringResource(R.string.photos_tile_remove_photo_cd),
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                repeat(3 - rowUris.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    MetroFlatButton(
+                        label = stringResource(R.string.photos_tile_clear_button),
+                        accent = accent,
+                        onClick = onClearLivePhotos,
+                        testTag = "setting_clear_live_photos"
                     )
                 }
             }

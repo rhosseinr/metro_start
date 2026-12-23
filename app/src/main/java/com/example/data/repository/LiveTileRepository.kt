@@ -137,14 +137,25 @@ class LiveTileRepository @Inject constructor(
             timestampMillis = nowMillis
         )
 
-        // 6. Built-in Photos Live Tile
+        // 6. Built-in Photos Live Tile (Google Photos / Photo Picker durable cache)
         val minuteIndex = ((nowMillis / 60_000L) % 1000L).toInt()
         if (settings.photoTileUris.isNotEmpty()) {
-            val uri = settings.photoTileUris[minuteIndex % settings.photoTileUris.size]
+            val orderedUris = if (settings.photoTileShuffle && settings.photoTileUris.size > 1) {
+                val seed = (nowMillis / (60_000L * 15L)).toInt()
+                settings.photoTileUris.shuffled(kotlin.random.Random(seed))
+            } else {
+                settings.photoTileUris
+            }
+            val uri = orderedUris[minuteIndex % orderedUris.size]
             map["builtin.photos"] = LiveTilePayload(
                 key = "builtin.photos",
-                title = "Photos",
-                body = "${settings.photoTileUris.size} memories",
+                title = "Google Photos",
+                body = if (settings.photoTileUris.size == 1) {
+                    "Google Photos · 1 photo"
+                } else {
+                    "Google Photos · ${settings.photoTileUris.size} photos"
+                },
+                subtitle = if (settings.photoTileShuffle) "Shuffled slideshow" else "Slideshow",
                 imageUri = uri,
                 animationType = LiveTileAnimationType.PEEK_CAROUSEL,
                 source = LiveTileSource.PHOTOS,
@@ -154,8 +165,9 @@ class LiveTileRepository @Inject constructor(
             val resId = builtinPhotoDrawables[minuteIndex % builtinPhotoDrawables.size]
             map["builtin.photos"] = LiveTilePayload(
                 key = "builtin.photos",
-                title = "Photos",
-                body = "Tap to pick photos in Settings",
+                title = "Google Photos",
+                body = "Add photos from Google Photos",
+                subtitle = "Long-press tile → Customize or Settings",
                 drawableResId = resId,
                 animationType = LiveTileAnimationType.PEEK_CAROUSEL,
                 source = LiveTileSource.PHOTOS,

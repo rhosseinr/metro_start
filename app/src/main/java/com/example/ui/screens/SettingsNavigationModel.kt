@@ -145,9 +145,9 @@ enum class SettingsSubcategory(
     PHOTOS_TILE(
         category = SettingsCategory.LIVE_TILES,
         title = "Photos tile",
-        description = "Pick photos for the Photos Live Tile slideshow",
+        description = "Show photos from Google Photos on the Photos Live Tile",
         icon = Icons.Outlined.PhotoLibrary,
-        searchKeywords = listOf("photos", "gallery", "slideshow", "images", "picker")
+        searchKeywords = listOf("photos", "google photos", "gallery", "slideshow", "images", "picker", "album", "گوگل فوتو", "فوتو", "عکس", "تصاویر", "گالری", "آلبوم", "لایو تایل")
     ),
     PEOPLE_TILE(
         category = SettingsCategory.LIVE_TILES,

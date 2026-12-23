@@ -123,6 +123,70 @@ jobs:
             fi
           fi
 
+      - name: Cache Robolectric SDK runtime
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_tests != 'false' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk36-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}-16-robolectric-13921718-i7
+
+      - name: Pre-fetch Robolectric SDK 36 runtime
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_tests != 'false' }}
+        run: |
+          set -euo pipefail
+          ROBO_VERSION="16-robolectric-13921718-i7"
+          ARTIFACT_BASE="android-all-instrumented-${ROBO_VERSION}"
+          REL_PATH="org/robolectric/android-all-instrumented/${ROBO_VERSION}"
+          DEST_DIR="${HOME}/.m2/repository/${REL_PATH}"
+          if [ -s "${DEST_DIR}/${ARTIFACT_BASE}.jar" ] && [ -s "${DEST_DIR}/${ARTIFACT_BASE}.pom" ]; then
+            echo "Robolectric SDK 36 runtime already cached at ${DEST_DIR}/${ARTIFACT_BASE}.jar"
+            exit 0
+          fi
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
+
+          download_with_fallback() {
+            local file="$1"
+            local url_path="${REL_PATH}/${file}"
+            for base_url in \
+              "https://repo1.maven.org/maven2" \
+              "https://maven-central.storage-download.googleapis.com/maven2"; do
+              echo "Fetching ${base_url}/${url_path}"
+              if curl --fail --location --silent --show-error \
+                --retry 5 --retry-all-errors --retry-delay 5 \
+                --connect-timeout 30 --max-time 300 \
+                -o "${TMP_DIR}/${file}" "${base_url}/${url_path}"; then
+                return 0
+              fi
+              echo "::warning::Failed to download ${file} from ${base_url}, trying next mirror..."
+            done
+            echo "::error::Failed to download ${file} from all Maven Central mirrors."
+            return 1
+          }
+
+          for ext in pom pom.sha512 jar jar.sha512; do
+            download_with_fallback "${ARTIFACT_BASE}.${ext}"
+          done
+
+          expected_jar_sha="$(tr -d '[:space:]' < "${TMP_DIR}/${ARTIFACT_BASE}.jar.sha512")"
+          actual_jar_sha="$(sha512sum "${TMP_DIR}/${ARTIFACT_BASE}.jar" | awk '{print $1}')"
+          if [ "${expected_jar_sha}" != "${actual_jar_sha}" ]; then
+            echo "::error::SHA-512 mismatch for ${ARTIFACT_BASE}.jar"
+            exit 1
+          fi
+
+          expected_pom_sha="$(tr -d '[:space:]' < "${TMP_DIR}/${ARTIFACT_BASE}.pom.sha512")"
+          actual_pom_sha="$(sha512sum "${TMP_DIR}/${ARTIFACT_BASE}.pom" | awk '{print $1}')"
+          if [ "${expected_pom_sha}" != "${actual_pom_sha}" ]; then
+            echo "::error::SHA-512 mismatch for ${ARTIFACT_BASE}.pom"
+            exit 1
+          fi
+
+          mkdir -p "${DEST_DIR}"
+          mv "${TMP_DIR}/${ARTIFACT_BASE}."{pom,pom.sha512,jar,jar.sha512} "${DEST_DIR}/"
+          echo "Cached verified Robolectric SDK 36 runtime in ${DEST_DIR}"
+
       - name: Run unit tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_tests != 'false' }}
         run: ./gradlew :app:testDebugUnitTest --stacktrace

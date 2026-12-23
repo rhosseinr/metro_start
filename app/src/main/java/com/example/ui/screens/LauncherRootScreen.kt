@@ -342,7 +342,14 @@ fun LauncherRootScreen(
                     contactsCount = uiState.contacts.size,
                     onContactsPermissionUpdated = viewModel::onContactsPermissionUpdated,
                     onOpenContactsApp = viewModel::openContactsApp,
-                    onToggleTileLive = viewModel::setTileLiveEnabled
+                    onToggleTileLive = viewModel::setTileLiveEnabled,
+                    initialSubcategory = uiState.initialSettingsSubcategory,
+                    isGooglePhotosInstalled = uiState.isGooglePhotosInstalled,
+                    isImportingPhotos = uiState.isImportingPhotos,
+                    onImportLivePhotos = viewModel::importLivePhotos,
+                    onOpenGooglePhotosApp = viewModel::openGooglePhotosApp,
+                    onRemoveLivePhoto = viewModel::removeLivePhoto,
+                    onClearLivePhotos = viewModel::clearLivePhotos
                 )
             }
 
@@ -379,7 +386,8 @@ fun LauncherRootScreen(
                     onDismiss = viewModel::closeTileCustomization,
                     iconCache = viewModel.iconCache,
                     monochromeIcons = effectiveSettings.monochromeIcons,
-                    hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles
+                    hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles,
+                    onManageGooglePhotos = viewModel::openPhotosTileSettings
                 )
             }
 

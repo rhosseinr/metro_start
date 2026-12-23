@@ -36,12 +36,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileAnimationType
@@ -54,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.random.Random
 
 private val WindowsFlipEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 
@@ -108,7 +111,7 @@ fun resolveEffectiveLiveTileAnimation(
             if (!hasRichBackFace) {
                 LiveTileAnimationType.PULSE
             } else {
-                payload?.animationType?.takeIf { it != LiveTileAnimationType.STATIC }
+                payload.animationType.takeIf { it != LiveTileAnimationType.STATIC }
                     ?: LiveTileAnimationType.FLIP_3D
             }
         }
@@ -359,9 +362,17 @@ fun PhotosCarouselLiveFace(
     tilePhase: Int,
     showCaptionPeek: Boolean
 ) {
-    val userUris = settings.photoTileUris
-    val slideIndex = if (userUris.isNotEmpty()) {
-        tilePhase % userUris.size
+    val context = LocalContext.current
+    val orderedUserUris = remember(settings.photoTileUris, settings.photoTileShuffle) {
+        if (settings.photoTileShuffle && settings.photoTileUris.size > 1) {
+            settings.photoTileUris.shuffled(Random(settings.photoTileUris.size * 31 + 7))
+        } else {
+            settings.photoTileUris
+        }
+    }
+    val hasUserPhotos = orderedUserUris.isNotEmpty()
+    val slideIndex = if (hasUserPhotos) {
+        tilePhase % orderedUserUris.size
     } else {
         tilePhase % BuiltinPhotosCarousel.size
     }
@@ -381,10 +392,19 @@ fun PhotosCarouselLiveFace(
             },
             label = "photosCarouselSlide"
         ) { idx ->
-            if (userUris.isNotEmpty()) {
-                val uri = userUris[idx % userUris.size]
+            if (hasUserPhotos) {
+                val uri = orderedUserUris[idx % orderedUserUris.size]
+                val fallbackRes = BuiltinPhotosCarousel[idx % BuiltinPhotosCarousel.size].first
+                val request = remember(context, uri, fallbackRes) {
+                    ImageRequest.Builder(context)
+                        .data(uri)
+                        .crossfade(true)
+                        .error(fallbackRes)
+                        .fallback(fallbackRes)
+                        .build()
+                }
                 AsyncImage(
-                    model = uri,
+                    model = request,
                     contentDescription = tile.label,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -423,18 +443,18 @@ fun PhotosCarouselLiveFace(
                 )
         )
 
-        // Subtle animated top caption peek on alternating phases
-        if (showCaptionPeek && tile.size != TileSize.SMALL) {
-            val caption = if (userUris.isNotEmpty()) {
+        // Subtle animated top caption peek on alternating phases (respects user toggle)
+        if (showCaptionPeek && settings.photoTileShowCaption && tile.size != TileSize.SMALL) {
+            val caption = if (hasUserPhotos) {
                 payload.body
             } else {
-                BuiltinPhotosCarousel[slideIndex % BuiltinPhotosCarousel.size].second
+                "Google Photos · ${BuiltinPhotosCarousel[slideIndex % BuiltinPhotosCarousel.size].second}"
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopStart)
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(Color.Black.copy(alpha = 0.50f))
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
                 Text(

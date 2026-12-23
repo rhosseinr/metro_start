@@ -278,6 +278,8 @@ data class LauncherSettings(
     val weatherLat: Double = 47.6062,
     val weatherLon: Double = -122.3321,
     val photoTileUris: List<String> = emptyList(),
+    val photoTileShuffle: Boolean = false,
+    val photoTileShowCaption: Boolean = true,
     val quickActionOrder: List<QuickActionType> = QuickActionType.entries,
     val disabledLiveTilePackages: Set<String> = emptySet()
 ) {

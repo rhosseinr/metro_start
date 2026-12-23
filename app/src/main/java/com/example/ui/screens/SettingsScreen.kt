@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.data.repository.PhotoTileRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -92,13 +94,28 @@ fun SettingsScreen(
     contactsCount: Int = 0,
     onContactsPermissionUpdated: () -> Unit = {},
     onOpenContactsApp: () -> Unit = {},
-    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> },
+    initialSubcategory: SettingsSubcategory? = null,
+    isGooglePhotosInstalled: Boolean = false,
+    isImportingPhotos: Boolean = false,
+    onImportLivePhotos: (List<Uri>) -> Unit = {},
+    onOpenGooglePhotosApp: () -> Unit = {},
+    onRemoveLivePhoto: (String) -> Unit = {},
+    onClearLivePhotos: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val accent = Color(settings.accentColorHex)
 
-    var destination by remember { mutableStateOf<SettingsDestination>(SettingsDestination.Home) }
+    var destination by remember(initialSubcategory) {
+        mutableStateOf<SettingsDestination>(
+            if (initialSubcategory != null) {
+                SettingsDestination.Subcategory(initialSubcategory, returnToHome = true)
+            } else {
+                SettingsDestination.Home
+            }
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var showPinWebsiteDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -147,20 +164,36 @@ fun SettingsScreen(
         }
     }
 
-    // Zero-permission Android Photo Picker for Photos Live Tile Slideshow
+    // Zero-permission Android Photo Picker (includes Google Photos cloud provider)
     val photosTilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(
+            maxItems = PhotoTileRepository.MAX_STORED_PHOTOS
+        )
     ) { uris ->
         if (uris.isNotEmpty()) {
-            uris.forEach { uri ->
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
+            onImportLivePhotos(uris)
+        }
+    }
+
+    // Direct Google Photos multi-select picker intent (falls back to Android Photo Picker if unavailable)
+    val googlePhotosPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val picked = buildList {
+                val clipData = data?.clipData
+                if (clipData != null) {
+                    for (i in 0 until clipData.itemCount) {
+                        clipData.getItemAt(i)?.uri?.let { add(it) }
+                    }
+                } else {
+                    data?.data?.let { add(it) }
                 }
             }
-            onUpdateSettings { it.copy(photoTileUris = uris.map(Uri::toString)) }
+            if (picked.isNotEmpty()) {
+                onImportLivePhotos(picked)
+            }
         }
     }
 
@@ -347,7 +380,29 @@ fun SettingsScreen(
                                 hasContactsPermission = hasContactsPermission,
                                 contactsCount = contactsCount,
                                 onOpenContactsApp = onOpenContactsApp,
-                                onToggleTileLive = onToggleTileLive
+                                onToggleTileLive = onToggleTileLive,
+                                isGooglePhotosInstalled = isGooglePhotosInstalled,
+                                isImportingPhotos = isImportingPhotos,
+                                onPickFromGooglePhotos = {
+                                    val launched = runCatching {
+                                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                            type = "image/*"
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                            setPackage(PhotoTileRepository.GOOGLE_PHOTOS_PACKAGE)
+                                        }
+                                        googlePhotosPicker.launch(intent)
+                                        true
+                                    }.getOrDefault(false)
+                                    if (!launched) {
+                                        photosTilePicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                },
+                                onOpenGooglePhotosApp = onOpenGooglePhotosApp,
+                                onRemoveLivePhoto = onRemoveLivePhoto,
+                                onClearLivePhotos = onClearLivePhotos
                             )
                             Spacer(Modifier.height(28.dp))
                         }

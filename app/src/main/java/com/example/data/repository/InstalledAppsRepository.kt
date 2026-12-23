@@ -196,6 +196,10 @@ class InstalledAppsRepository @Inject constructor(
      * using intent resolution and keyword heuristics so the default layout works on any Android device.
      */
     fun resolveCategoryApp(category: DefaultAppCategory, installed: List<AppEntry>): AppEntry? {
+        if (category == DefaultAppCategory.GALLERY) {
+            installed.firstOrNull { it.packageName == PhotoTileRepository.GOOGLE_PHOTOS_PACKAGE }
+                ?.let { return it }
+        }
         val pm = context.packageManager
         for (intent in category.resolveIntents()) {
             val intentPkg = runCatching {
@@ -212,6 +216,26 @@ class InstalledAppsRepository @Inject constructor(
             }?.let { return it }
         }
         return null
+    }
+
+    /**
+     * Launches Google Photos directly when installed; otherwise falls back to the default gallery app.
+     */
+    fun launchGooglePhotosOrGallery(): Boolean {
+        val photosApp = _apps.value.firstOrNull { it.packageName == PhotoTileRepository.GOOGLE_PHOTOS_PACKAGE }
+        if (photosApp != null && launchApp(photosApp.packageName, photosApp.className)) {
+            return true
+        }
+        val explicitIntent = runCatching {
+            context.packageManager.getLaunchIntentForPackage(PhotoTileRepository.GOOGLE_PHOTOS_PACKAGE)
+        }.getOrNull()
+        if (explicitIntent != null) {
+            explicitIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(explicitIntent); true }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return launchCategoryFallback(DefaultAppCategory.GALLERY)
     }
 
     /**
@@ -248,7 +272,7 @@ enum class DefaultAppCategory(
     MESSAGES("Messaging", listOf("messaging", "mms", "sms", "messages", "پیام")),
     CONTACTS("People", listOf("contacts", "people", "مخاطب")),
     CAMERA("Camera", listOf("camera", "دوربین")),
-    GALLERY("Photos", listOf("photos", "gallery", "media", "گالری", "تصاویر")),
+    GALLERY("Photos", listOf("com.google.android.apps.photos", "google photos", "photos", "gallery", "media", "گوگل فوتو", "فوتو", "گالری", "تصاویر")),
     BROWSER("Edge", listOf("chrome", "browser", "firefox", "edge", "safari", "مرورگر")),
     EMAIL("Mail", listOf("gm", "gmail", "mail", "outlook", "email", "ایمیل")),
     CALENDAR("Calendar", listOf("calendar", "تقویم")),
