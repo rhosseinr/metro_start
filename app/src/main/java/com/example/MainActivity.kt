@@ -78,7 +78,8 @@ class MainActivity : ComponentActivity() {
                 viewModel = viewModel,
                 homePressSignal = homePressSignal,
                 onReplaceSystemStatusBarChanged = ::applySystemStatusBarVisibility,
-                onUseSystemWallpaperChanged = ::applySystemWallpaperFlag
+                onUseSystemWallpaperChanged = ::applySystemWallpaperFlag,
+                onBackgroundBlurChanged = ::applySystemWallpaperBlur
             )
         }
     }
@@ -90,6 +91,24 @@ class MainActivity : ComponentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        }
+    }
+
+    private fun applySystemWallpaperBlur(blurRadiusPx: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            val canBlur = wm?.isCrossWindowBlurEnabled == true
+            if (blurRadiusPx > 0 && canBlur) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = blurRadiusPx
+                }
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = 0
+                }
+            }
         }
     }
 

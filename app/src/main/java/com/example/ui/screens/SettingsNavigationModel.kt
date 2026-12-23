@@ -115,16 +115,16 @@ enum class SettingsSubcategory(
     START_LAYOUT(
         category = SettingsCategory.PERSONALIZATION,
         title = "Start",
-        description = "More tiles, glass mode, wallpaper, transparency, monochrome icons",
+        description = "More tiles, background blur, wallpaper, transparency, monochrome icons",
         icon = Icons.Outlined.GridView,
-        searchKeywords = listOf("columns", "more tiles", "glass", "frosted", "acrylic", "liquid", "blur", "شیشه", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
+        searchKeywords = listOf("columns", "more tiles", "blur", "background blur", "بلر", "تار", "تاری", "glass", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
     ),
     COLORS_THEME(
         category = SettingsCategory.PERSONALIZATION,
         title = "Colors",
-        description = "Dark or Light mode and 48 official Windows 10 Mobile accent colors",
+        description = "Dark or Light mode, Android Dynamic Theme (Material You), and 48 Windows accent colors",
         icon = Icons.Outlined.ColorLens,
-        searchKeywords = listOf("accent", "color", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple")
+        searchKeywords = listOf("accent", "color", "dynamic", "material you", "monet", "wallpaper color", "داینامیک", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple")
     ),
 
     // Live Tiles

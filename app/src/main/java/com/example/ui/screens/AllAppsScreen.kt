@@ -129,10 +129,11 @@ fun AllAppsScreen(
         !settings.performanceMode &&
         settings.wallpaperMode != WallpaperMode.NONE
     val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
-    val scrimColor = if (hasActiveBackground) {
-        MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.background
+    val isBlurMode = hasActiveBackground && settings.glassModeEnabled && !settings.performanceMode
+    val scrimColor = when {
+        isBlurMode -> MaterialTheme.colorScheme.background.copy(alpha = 0.56f)
+        hasActiveBackground -> MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.background
     }
 
     Box(

@@ -86,7 +86,8 @@ fun AccentColorPalettePicker(
     compactColumns: Int = 6,
     allowSystemAccentReset: Boolean = false,
     systemAccentHex: Long = WindowsAccentPalette.DEFAULT_ACCENT_HEX,
-    onResetToSystemAccent: (() -> Unit)? = null
+    onResetToSystemAccent: (() -> Unit)? = null,
+    systemLabelOverride: String? = null
 ) {
     var activeGroup by remember { mutableStateOf<AccentColorGroup?>(null) }
     var showCustomEditor by remember { mutableStateOf(false) }
@@ -116,8 +117,11 @@ fun AccentColorPalettePicker(
         if (showLivePreview) {
             MetroAccentLivePreview(
                 accent = animatedAccent,
-                colorName = effectiveSwatch?.name
-                    ?: stringResource(R.string.accent_color_custom),
+                colorName = when {
+                    selectedColorHex == null && systemLabelOverride != null -> systemLabelOverride
+                    effectiveSwatch != null -> effectiveSwatch.name
+                    else -> stringResource(R.string.accent_color_custom)
+                },
                 hexString = effectiveSwatch?.hexString
                     ?: String.format(Locale.US, "#%06X", effectiveHex and 0x00FFFFFFL)
             )
@@ -142,6 +146,7 @@ fun AccentColorPalettePicker(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
+                        selectedColorHex == null && systemLabelOverride != null -> systemLabelOverride
                         selectedColorHex == null && allowSystemAccentReset ->
                             stringResource(R.string.accent_color_following_system)
                         selectedSwatch != null -> selectedSwatch.name

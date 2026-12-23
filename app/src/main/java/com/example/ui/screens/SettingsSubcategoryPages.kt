@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -58,9 +61,7 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
 import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
-import com.example.ui.components.MetroGlassPaneOverlay
 import com.example.ui.components.MetroGlassStyle
-import com.example.ui.components.metroGlassBorder
 import java.util.Locale
 
 private data class WeatherCityPreset(val name: String, val lat: Double, val lon: Double)
@@ -371,14 +372,108 @@ fun SettingsSubcategoryContent(
                     fontWeight = FontWeight.SemiBold
                 )
 
+                val dynamicSupported = com.example.ui.theme.isDynamicAccentSupported()
+                val materialYouSupported = com.example.ui.theme.isMaterialYouSupported()
+                val useDarkForDynamic = when (settings.themeMode) {
+                    ThemeMode.DARK -> true
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.AUTO -> androidx.compose.foundation.isSystemInDarkTheme()
+                }
+                val previewDynamicHex = com.example.ui.theme.rememberAndroidDynamicAccentHex(
+                    useDark = useDarkForDynamic,
+                    fallbackHex = settings.accentColorHex
+                )
+                val dynamicHexFormatted = String.format(Locale.US, "#%06X", previewDynamicHex and 0x00FFFFFFL)
+                val dynamicSubtitle = when {
+                    !dynamicSupported -> stringResource(R.string.accent_color_dynamic_unsupported)
+                    settings.useDynamicAccentColor && materialYouSupported ->
+                        stringResource(R.string.accent_color_dynamic_active_material_you, dynamicHexFormatted)
+                    settings.useDynamicAccentColor ->
+                        stringResource(R.string.accent_color_dynamic_active_wallpaper, dynamicHexFormatted)
+                    materialYouSupported -> stringResource(R.string.accent_color_dynamic_desc_material_you)
+                    else -> stringResource(R.string.accent_color_dynamic_desc_wallpaper)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(
+                            if (settings.useDynamicAccentColor && dynamicSupported) {
+                                accent.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            RectangleShape
+                        )
+                        .border(
+                            1.dp,
+                            if (settings.useDynamicAccentColor && dynamicSupported) {
+                                accent
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            RectangleShape
+                        )
+                        .clickable(enabled = dynamicSupported) {
+                            onUpdateSettings { it.copy(useDynamicAccentColor = !it.useDynamicAccentColor) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("setting_dynamic_accent_color"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color(previewDynamicHex), RectangleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f), RectangleShape)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.accent_color_dynamic_title),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = dynamicSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Switch(
+                        checked = settings.useDynamicAccentColor && dynamicSupported,
+                        enabled = dynamicSupported,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(useDynamicAccentColor = enabled) }
+                        },
+                        modifier = Modifier.testTag("setting_dynamic_accent_switch")
+                    )
+                }
+
                 AccentColorPalettePicker(
-                    selectedColorHex = settings.accentColorHex,
-                    onSelectColor = { hex -> onUpdateSettings { it.copy(accentColorHex = hex) } },
+                    selectedColorHex = if (settings.useDynamicAccentColor) null else settings.accentColorHex,
+                    onSelectColor = { hex ->
+                        onUpdateSettings {
+                            it.copy(
+                                accentColorHex = hex,
+                                useDynamicAccentColor = false
+                            )
+                        }
+                    },
                     showLivePreview = true,
                     showGroupFilters = true,
                     showCustomColorPicker = true,
                     compactColumns = 6,
-                    allowSystemAccentReset = false
+                    allowSystemAccentReset = false,
+                    systemAccentHex = settings.accentColorHex,
+                    systemLabelOverride = if (settings.useDynamicAccentColor) {
+                        stringResource(R.string.accent_color_following_dynamic)
+                    } else {
+                        null
+                    }
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1024,10 +1119,14 @@ private fun GlassTilePreviewStrip(
     settings: LauncherSettings,
     accent: Color
 ) {
-    val isGlass = settings.glassModeEnabled && !settings.performanceMode
+    val isBlurEnabled = settings.glassModeEnabled && !settings.performanceMode
+    val blurRadiusDp = if (isBlurEnabled) {
+        MetroGlassStyle.blurRadiusDp(settings.glassIntensity)
+    } else {
+        0.dp
+    }
     val previewAlpha = when {
         settings.performanceMode -> 1f
-        isGlass -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground = true)
         settings.transparentTiles -> settings.tileOpacity
         else -> 1f
     }
@@ -1057,12 +1156,31 @@ private fun GlassTilePreviewStrip(
                 painter = painterResource(id = previewRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(
+                                radius = blurRadiusDp,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
             )
+            val scrimAlpha = if (isBlurEnabled) {
+                MetroGlassStyle.blurBackdropScrimAlpha(
+                    intensity = settings.glassIntensity,
+                    supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                )
+            } else {
+                0.16f
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.16f))
+                    .background(Color.Black.copy(alpha = scrimAlpha))
             )
             Row(
                 modifier = Modifier
@@ -1081,22 +1199,13 @@ private fun GlassTilePreviewStrip(
                             .weight(1f)
                             .height(72.dp)
                             .background(accent.copy(alpha = previewAlpha), RectangleShape)
-                            .then(
-                                if (isGlass) {
-                                    Modifier.metroGlassBorder(intensity = settings.glassIntensity, width = 1.dp)
-                                } else {
-                                    Modifier.border(
-                                        1.dp,
-                                        if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                        RectangleShape
-                                    )
-                                }
+                            .border(
+                                1.dp,
+                                if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                RectangleShape
                             )
                             .clipToBounds()
                     ) {
-                        if (isGlass) {
-                            MetroGlassPaneOverlay(intensity = settings.glassIntensity)
-                        }
                         Icon(
                             imageVector = icon,
                             contentDescription = label,

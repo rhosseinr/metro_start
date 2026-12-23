@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ThemeMode
@@ -33,15 +34,16 @@ fun MetroStartTheme(
         ThemeMode.AUTO -> isSystemInDarkTheme()
     }
     val accent = Color(accentColorHex)
+    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF111111) else Color.White
 
     val colorScheme = if (useDark) {
         darkColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.85f),
-            onPrimaryContainer = Color.White,
+            onPrimaryContainer = onAccent,
             secondary = accent,
-            onSecondary = Color.White,
+            onSecondary = onAccent,
             background = MetroPureBlack,
             onBackground = MetroDarkTextPrimary,
             surface = MetroPureBlack,
@@ -55,11 +57,11 @@ fun MetroStartTheme(
     } else {
         lightColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.88f),
-            onPrimaryContainer = Color.White,
+            onPrimaryContainer = onAccent,
             secondary = accent,
-            onSecondary = Color.White,
+            onSecondary = onAccent,
             background = MetroPureWhite,
             onBackground = MetroLightTextPrimary,
             surface = MetroPureWhite,

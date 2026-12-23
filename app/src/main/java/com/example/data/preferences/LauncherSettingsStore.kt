@@ -38,6 +38,7 @@ class LauncherSettingsStore @Inject constructor(
     private object Keys {
         val MEDIUM_COLUMNS = intPreferencesKey("medium_columns")
         val ACCENT_COLOR = longPreferencesKey("accent_color")
+        val USE_DYNAMIC_ACCENT_COLOR = booleanPreferencesKey("use_dynamic_accent_color")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val TRANSPARENT_TILES = booleanPreferencesKey("transparent_tiles")
         val TILE_OPACITY = floatPreferencesKey("tile_opacity")
@@ -84,6 +85,7 @@ class LauncherSettingsStore @Inject constructor(
         return LauncherSettings(
             mediumColumns = (prefs[Keys.MEDIUM_COLUMNS] ?: 3).coerceIn(3, 4),
             accentColorHex = prefs[Keys.ACCENT_COLOR] ?: 0xFF0078D7,
+            useDynamicAccentColor = prefs[Keys.USE_DYNAMIC_ACCENT_COLOR] ?: false,
             themeMode = runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name) }
                 .getOrDefault(ThemeMode.DARK),
             transparentTiles = prefs[Keys.TRANSPARENT_TILES] ?: true,
@@ -141,6 +143,7 @@ class LauncherSettingsStore @Inject constructor(
             val next = transform(current)
             prefs[Keys.MEDIUM_COLUMNS] = next.mediumColumns.coerceIn(3, 4)
             prefs[Keys.ACCENT_COLOR] = next.accentColorHex
+            prefs[Keys.USE_DYNAMIC_ACCENT_COLOR] = next.useDynamicAccentColor
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.TRANSPARENT_TILES] = next.transparentTiles
             prefs[Keys.TILE_OPACITY] = next.tileOpacity.coerceIn(0.15f, 1.0f)

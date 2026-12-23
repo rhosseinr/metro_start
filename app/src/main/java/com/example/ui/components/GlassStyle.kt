@@ -19,6 +19,36 @@ import com.example.domain.model.LauncherSettings
  */
 object MetroGlassStyle {
 
+    /**
+     * Converts the normalized blur intensity slider (0.2..1.0) into a smooth GPU blur radius in dp.
+     */
+    fun blurRadiusDp(intensity: Float): Dp {
+        val k = intensity.coerceIn(0.2f, 1.0f)
+        return (4f + k * 24f).dp
+    }
+
+    /**
+     * Converts the normalized blur intensity slider (0.2..1.0) into Android 12+ Window
+     * `blurBehindRadius` pixels for blurring the real system wallpaper behind transparent windows.
+     */
+    fun blurRadiusPx(intensity: Float, density: Float): Int {
+        val k = intensity.coerceIn(0.2f, 1.0f)
+        return ((6f + k * 26f) * density).toInt().coerceIn(8, 120)
+    }
+
+    /**
+     * Subtle translucent backdrop veil paired with real blur (or stronger frosted softening
+     * on Android < 12 where RenderEffect/FLAG_BLUR_BEHIND are unavailable).
+     */
+    fun blurBackdropScrimAlpha(intensity: Float, supportsNativeBlur: Boolean): Float {
+        val k = intensity.coerceIn(0.2f, 1.0f)
+        return if (supportsNativeBlur) {
+            0.16f + 0.14f * k
+        } else {
+            0.34f + 0.30f * k
+        }
+    }
+
     fun tileTintAlpha(settings: LauncherSettings, hasActiveBackground: Boolean): Float {
         val intensity = settings.glassIntensity.coerceIn(0.2f, 1.0f)
         val opacityBias = settings.tileOpacity.coerceIn(0.2f, 1.0f)

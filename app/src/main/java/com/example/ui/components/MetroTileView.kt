@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Public
@@ -73,10 +73,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -99,7 +101,8 @@ import com.example.widget.MetroWidgetHost
  * - Live Tile 3D flip / slide-up / peek animations
  * - Monochrome white glyph icon rendering via [TileIconCache]
  * - Folder 2x2 icon mosaic preview
- * - Edit mode float/shrink, unpin badge, resize popup, and customize trigger
+ * - Windows 10 Mobile Edit Mode: unselected dim/shrink, elevated selected tile,
+ *   unclipped corner controls (Unpin top-right, directional cycle Resize bottom-right, Customize top-left)
  */
 @Composable
 fun MetroTileView(
@@ -119,7 +122,8 @@ fun MetroTileView(
     onRequestResize: () -> Unit,
     onCustomize: () -> Unit,
     modifier: Modifier = Modifier,
-    contacts: List<ContactPreviewItem> = emptyList()
+    contacts: List<ContactPreviewItem> = emptyList(),
+    isDraggingInEdit: Boolean = false
 ) {
     val density = LocalDensity.current.density
     var pressTiltX by remember { mutableFloatStateOf(0f) }
@@ -136,16 +140,28 @@ fun MetroTileView(
         label = "tileTiltY"
     )
 
-    // Edit mode shrink/lift scale
+    // Windows 10 Mobile edit mode scale: unselected tiles shrink slightly while selected tile stays elevated
     val editScale by animateFloatAsState(
         targetValue = when {
-            isDropFolderTarget -> 1.04f
-            isEditMode && isSelectedInEdit -> 0.97f
-            isEditMode -> 0.92f
+            isDropFolderTarget -> 1.05f
+            isDraggingInEdit -> 1.03f
+            isEditMode && isSelectedInEdit -> 1.0f
+            isEditMode -> 0.90f
             else -> 1f
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "editScale"
+    )
+
+    // Windows 10 Mobile edit mode dim: unselected tiles fade back so the active tile pops clearly
+    val editAlpha by animateFloatAsState(
+        targetValue = when {
+            !isEditMode -> 1f
+            isDropFolderTarget || isDraggingInEdit || isSelectedInEdit -> 1f
+            else -> 0.48f
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "editAlpha"
     )
 
     // Windows 10 Mobile Turnstile launch tilt-away animation
@@ -167,10 +183,8 @@ fun MetroTileView(
         settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
 
     val baseColor = Color(tile.customColorHex ?: settings.accentColorHex)
-    val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
     val effectiveAlpha = when {
         settings.performanceMode -> 1f
-        isGlassMode -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground)
         isTilesOnlyMode && settings.transparentTiles -> settings.tileOpacity.coerceAtMost(0.86f)
         isTilesOnlyMode -> 0.72f
         settings.transparentTiles && hasActiveBackground -> settings.tileOpacity
@@ -213,39 +227,33 @@ fun MetroTileView(
                 alpha = turnstileAlpha
                 cameraDistance = 12f * density
             }
-            .pointerInput(isEditMode, settings.performanceMode) {
-                if (isEditMode || settings.performanceMode) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val w = size.width.coerceAtLeast(1)
-                    val h = size.height.coerceAtLeast(1)
-                    val normX = ((down.position.x / w) - 0.5f) * 2f
-                    val normY = ((down.position.y / h) - 0.5f) * 2f
-                    pressTiltY = normX * 11f
-                    pressTiltX = -normY * 11f
-                    waitForUpOrCancellation()
-                    pressTiltX = 0f
-                    pressTiltY = 0f
-                }
-            }
-            .background(tileSurfaceColor, RectangleShape)
-            .then(
-                if (isGlassMode) {
-                    Modifier.metroGlassBorder(
-                        intensity = settings.glassIntensity,
-                        width = borderWidth,
-                        highlighted = isHighlightedBorder
-                    )
-                } else {
-                    Modifier.border(borderWidth, borderColor, RectangleShape)
-                }
-            )
-            .clipToBounds()
-            .clickable(onClick = onTap)
     ) {
-        if (isGlassMode) {
-            MetroGlassPaneOverlay(intensity = settings.glassIntensity)
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = editAlpha
+                }
+                .pointerInput(isEditMode, settings.performanceMode) {
+                    if (isEditMode || settings.performanceMode) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val w = size.width.coerceAtLeast(1)
+                        val h = size.height.coerceAtLeast(1)
+                        val normX = ((down.position.x / w) - 0.5f) * 2f
+                        val normY = ((down.position.y / h) - 0.5f) * 2f
+                        pressTiltY = normX * 11f
+                        pressTiltX = -normY * 11f
+                        waitForUpOrCancellation()
+                        pressTiltX = 0f
+                        pressTiltY = 0f
+                    }
+                }
+                .background(tileSurfaceColor, RectangleShape)
+                .border(borderWidth, borderColor, RectangleShape)
+                .clipToBounds()
+                .clickable(onClick = onTap)
+        ) {
 
         // Counter-rotate inner content by 180° whenever the whole tile is flipped onto its back face
         Box(
@@ -407,20 +415,11 @@ fun MetroTileView(
                 )
             }
 
-            // Edit Mode controls (Unpin top-right, Resize bottom-right, Customize top-left)
-            if (isEditMode) {
-                EditModeTileChrome(
-                    tile = tile,
-                    isSelected = isSelectedInEdit,
-                    onUnpin = onUnpin,
-                    onRequestResize = onRequestResize,
-                    onCustomize = onCustomize
-                )
-            }
         }
 
         // Dynamic 3D flip lighting & Metro luminous pulse sweep overlay
         MetroLiveTileLightingOverlay(motion = motion)
+        }
     }
 }
 
@@ -742,74 +741,139 @@ private fun WidgetTileContent(tile: TileItem, widgetHost: MetroWidgetHost) {
     }
 }
 
+/**
+ * Windows 10 Mobile Edit Mode floating corner controls rendered inside a padded sibling Box
+ * (`tileWidth + 2 * 24.dp`, `tileHeight + 2 * 24.dp`) in the grid container so the full 48.dp
+ * touch targets protruding past tile edges (especially on 1x1 Small tiles) remain completely
+ * inside hit-testable bounds while taps on the tile center pass cleanly through.
+ */
+val SELECTED_TILE_OVERLAY_PAD_DP = 24.dp
+
 @Composable
-private fun BoxScope.EditModeTileChrome(
+fun SelectedTileEditOverlay(
     tile: TileItem,
-    isSelected: Boolean,
+    unitColumns: Int,
+    accentColor: Color,
     onUnpin: () -> Unit,
     onRequestResize: () -> Unit,
-    onCustomize: () -> Unit
+    onCustomize: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    // Unpin button (top-right circle)
-    Box(
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(3.dp)
-            .size(28.dp)
-            .background(Color.Black.copy(alpha = 0.85f), CircleShape)
-            .border(1.5.dp, Color.White, CircleShape)
-            .testTag("unpin_${tile.id}")
-            .clickable(onClick = onUnpin),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.Close,
-            contentDescription = "Unpin ${tile.label}",
-            tint = Color.White,
-            modifier = Modifier.size(16.dp)
-        )
-    }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val nextSize = if (tile.isFolder) tile.size.nextForFolder() else tile.size.nextForTile(unitColumns)
 
-    // Customize gear button (top-left circle when selected or medium+)
-    if (isSelected || tile.size != TileSize.SMALL) {
+    // Iconic Windows 10 Mobile directional arrow angle matching the next size transition
+    // (relative to AutoMirrored.ArrowForward which points toward End):
+    // SMALL -> MEDIUM (expand down-end): +45°
+    // MEDIUM (app) -> WIDE (expand end): 0°
+    // MEDIUM (folder) -> SMALL (shrink up-start): -135°
+    // WIDE -> LARGE (expand down): +90°
+    // LARGE -> SMALL (shrink up-start): -135°
+    val baseArrowDegrees = when {
+        tile.size == TileSize.SMALL -> 45f
+        tile.size == TileSize.MEDIUM && !tile.isFolder -> 0f
+        tile.size == TileSize.MEDIUM && tile.isFolder -> -135f
+        tile.size == TileSize.WIDE -> 90f
+        else -> -135f
+    }
+    // AutoMirrored.ArrowForward already points left (180°) in RTL, so negate rotation to mirror direction
+    val targetArrowDegrees = if (isRtl) -baseArrowDegrees else baseArrowDegrees
+    val arrowRotation by animateFloatAsState(
+        targetValue = targetArrowDegrees,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "resizeArrowRot_${tile.id}"
+    )
+
+    // Because the parent box is padded by 24.dp on every side and each touch box is 48.dp,
+    // a 5.dp padding places the visual circle center 5.dp inside the tile corner while keeping
+    // the entire 48.dp touch target strictly inside hit-testable bounds.
+    val edgeInset = 5.dp
+
+    Box(modifier = modifier) {
+        // Customize gear button (top-start corner)
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(3.dp)
-                .size(28.dp)
-                .background(Color.Black.copy(alpha = 0.85f), CircleShape)
-                .border(1.5.dp, Color.White, CircleShape)
-                .testTag("customize_${tile.id}")
-                .clickable(onClick = onCustomize),
+                .padding(start = edgeInset, top = edgeInset)
+                .size(48.dp)
+                .clickable(onClick = onCustomize)
+                .testTag("customize_${tile.id}"),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.Tune,
-                contentDescription = "Customize ${tile.label}",
-                tint = Color.White,
-                modifier = Modifier.size(15.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(Color(0xFF1A1A1A), CircleShape)
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = "Customize ${tile.label}",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
-    }
 
-    // Resize button (bottom-right circle opening in-window resize overlay)
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .padding(3.dp)
-            .size(28.dp)
-            .background(Color.Black.copy(alpha = 0.85f), CircleShape)
-            .border(1.5.dp, Color.White, CircleShape)
-            .testTag("resize_${tile.id}")
-            .clickable(onClick = onRequestResize),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.OpenInFull,
-            contentDescription = "Resize ${tile.label}",
-            tint = Color.White,
-            modifier = Modifier.size(15.dp)
-        )
+        // Unpin button (top-end corner)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = edgeInset, top = edgeInset)
+                .size(48.dp)
+                .clickable(onClick = onUnpin)
+                .testTag("unpin_${tile.id}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(Color(0xFF1A1A1A), CircleShape)
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Unpin ${tile.label}",
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        // Windows 10 Mobile Resize cycle button (bottom-end corner with animated directional arrow)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = edgeInset, bottom = edgeInset)
+                .size(48.dp)
+                .clickable(onClick = onRequestResize)
+                .testTag("resize_${tile.id}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(accentColor, CircleShape)
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Resize ${tile.label} to ${nextSize.displayName}",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            rotationZ = arrowRotation
+                        }
+                )
+            }
+        }
     }
 }
 

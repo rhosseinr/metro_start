@@ -1,8 +1,9 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -52,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -94,7 +98,10 @@ import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
 import com.example.domain.model.WallpaperMode
 import com.example.ui.components.FolderInlineExpander
+import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.MetroTileView
+import com.example.ui.components.SELECTED_TILE_OVERLAY_PAD_DP
+import com.example.ui.components.SelectedTileEditOverlay
 import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
 import com.example.widget.MetroWidgetHost
@@ -113,8 +120,9 @@ private class MaskTrackers {
 
 private data class TileCutoutEntry(
     val id: String,
-    val widthPx: Float,
-    val heightPx: Float,
+    val animatedWidthPx: State<Float>,
+    val animatedHeightPx: State<Float>,
+    val animatedScale: State<Float>,
     val baseOffsetX: Int,
     val baseOffsetY: Int,
     val animatedOffset: State<IntOffset>
@@ -171,7 +179,6 @@ fun StartScreen(
     var dragDeltaX by remember { mutableFloatStateOf(0f) }
     var dragDeltaY by remember { mutableFloatStateOf(0f) }
     var hoverFolderTargetId by remember { mutableStateOf<String?>(null) }
-    var resizeTargetTile by remember { mutableStateOf<TileItem?>(null) }
     var pullDownPx by remember { mutableFloatStateOf(0f) }
     var pullTriggered by remember { mutableStateOf(false) }
     var measuredFolderTrayHeightPx by remember(expandedFolderId) { mutableIntStateOf(0) }
@@ -179,8 +186,8 @@ fun StartScreen(
     val maskTrackers = remember { MaskTrackers() }
     val tileCutouts = remember { mutableStateMapOf<String, TileCutoutEntry>() }
 
-    BackHandler(enabled = resizeTargetTile != null) {
-        resizeTargetTile = null
+    val selectedTile = remember(tiles, selectedTileId) {
+        tiles.firstOrNull { it.id == selectedTileId }
     }
 
     val expandedFolder = remember(tiles, expandedFolderId) {
@@ -195,7 +202,7 @@ fun StartScreen(
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
 
     val pullTriggerPx = with(density) { 58.dp.toPx() }
-    val swipeDownEnabled = !isEditMode && expandedFolderId == null && resizeTargetTile == null
+    val swipeDownEnabled = !isEditMode && expandedFolderId == null
 
     val pullDownNestedScroll = remember(swipeDownEnabled, pullTriggerPx) {
         object : NestedScrollConnection {
@@ -300,7 +307,6 @@ fun StartScreen(
                     val activeDragId = draggingTileId
                     val dX = dragDeltaX
                     val dY = dragDeltaY
-                    val baseScale = if (isEditMode) 0.92f else 1f
 
                     tileCutouts.values.forEach { cutout ->
                         val isDragged = activeDragId == cutout.id
@@ -312,16 +318,18 @@ fun StartScreen(
                         } else {
                             cutout.animatedOffset.value
                         }
-                        val tileScale = if (isDragged) 0.97f else baseScale
+                        val cutoutW = cutout.animatedWidthPx.value
+                        val cutoutH = cutout.animatedHeightPx.value
+                        val tileScale = if (isDragged) 1.03f else cutout.animatedScale.value
                         val rawX = if (isRtl && gridWidth > 0f) {
-                            gridWidth - rawOffset.x - cutout.widthPx
+                            gridWidth - rawOffset.x - cutoutW
                         } else {
                             rawOffset.x.toFloat()
                         }
-                        val scaledW = cutout.widthPx * tileScale
-                        val scaledH = cutout.heightPx * tileScale
-                        val left = gridLeft + rawX + (cutout.widthPx - scaledW) / 2f
-                        val top = gridTop + rawOffset.y + (cutout.heightPx - scaledH) / 2f
+                        val scaledW = cutoutW * tileScale
+                        val scaledH = cutoutH * tileScale
+                        val left = gridLeft + rawX + (cutoutW - scaledW) / 2f
+                        val top = gridTop + rawOffset.y + (cutoutH - scaledH) / 2f
 
                         drawRect(
                             color = Color.Transparent,
@@ -332,11 +340,20 @@ fun StartScreen(
                     }
                 }
             } else {
-                // Subtle readability scrim so white labels stay sharp on bright full-screen wallpapers
+                // Subtle readability scrim; when Background Blur mode is on, adapts cleanly for API 31+ native blur vs fallback softening
+                val isBlurMode = settings.glassModeEnabled && !settings.performanceMode
+                val scrimAlpha = if (isBlurMode) {
+                    MetroGlassStyle.blurBackdropScrimAlpha(
+                        intensity = settings.glassIntensity,
+                        supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    )
+                } else {
+                    0.22f
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.22f))
+                        .background(Color.Black.copy(alpha = scrimAlpha))
                 )
             }
         }
@@ -344,7 +361,6 @@ fun StartScreen(
         // 2. Main Scrollable Start Tile Grid + bottom icon-only All apps bar
         val useLightChrome = hasActiveBackground && !isTilesOnlyMode
         val headerFg = if (useLightChrome) Color.White else MaterialTheme.colorScheme.onBackground
-        val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
 
         Column(
             modifier = Modifier
@@ -428,35 +444,116 @@ fun StartScreen(
             ) {
                 Spacer(Modifier.height(6.dp))
 
-                // Edit Mode subtle top action strip
+                // Windows 10 Mobile Edit Mode action & direct resize strip
                 AnimatedVisibility(visible = isEditMode) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
-                            .background(Color.Black.copy(alpha = 0.78f), RectangleShape)
-                            .border(1.dp, Color(settings.accentColorHex))
+                            .background(Color.Black.copy(alpha = 0.84f), RectangleShape)
+                            .border(1.dp, accentColor)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.edit_mode_hint),
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            modifier = Modifier.weight(1f)
-                        )
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(Color(settings.accentColorHex))
-                                .clickable(onClick = onExitEditMode)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("edit_mode_done_button")
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = "Done editing", tint = Color.White, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                if (selectedTile != null) {
+                                    Text(
+                                        text = "${selectedTile.label} · ${selectedTile.size.displayName} (${selectedTile.size.colSpan}×${selectedTile.size.rowSpan})",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.edit_mode_hint),
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 10.sp,
+                                    maxLines = 2
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .background(accentColor)
+                                    .clickable(onClick = onExitEditMode)
+                                    .padding(horizontal = 12.dp)
+                                    .testTag("edit_mode_done_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = stringResource(R.string.edit_mode_done),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.edit_mode_done),
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (selectedTile != null) {
+                            val allowedSizes = if (selectedTile.isFolder) {
+                                TileSize.allowedForFolder()
+                            } else {
+                                TileSize.allowedForTile(unitColumns)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                allowedSizes.forEach { sizeOption ->
+                                    val active = sizeOption == selectedTile.size
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .background(
+                                                if (active) accentColor else Color.White.copy(alpha = 0.12f),
+                                                RectangleShape
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (active) Color.White else Color.White.copy(alpha = 0.22f),
+                                                RectangleShape
+                                            )
+                                            .clickable {
+                                                if (!active) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onResizeTile(selectedTile.id, sizeOption)
+                                                }
+                                            }
+                                            .testTag("edit_mode_size_${sizeOption.name.lowercase()}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = sizeOption.displayName,
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "${sizeOption.colSpan}×${sizeOption.rowSpan}",
+                                                color = Color.White.copy(alpha = if (active) 0.92f else 0.6f),
+                                                fontSize = 9.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -478,13 +575,47 @@ fun StartScreen(
                         }
                         .testTag("start_tile_grid")
                 ) {
+                    val overlayPadPx = with(density) { SELECTED_TILE_OVERLAY_PAD_DP.roundToPx() }
+                    val tileSpringFloat = remember {
+                        spring<Float>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    }
+
                     tiles.forEach { tile ->
                         key(tile.id) {
                             val isDragging = draggingTileId == tile.id
-                            val tileWidthDp = cellSizeDp * tile.size.colSpan + gutterDp * (tile.size.colSpan - 1)
-                            val tileHeightDp = cellSizeDp * tile.size.rowSpan + gutterDp * (tile.size.rowSpan - 1)
-                            val tileWidthPx = cellPx * tile.size.colSpan + gutterPx * (tile.size.colSpan - 1)
-                            val tileHeightPx = cellPx * tile.size.rowSpan + gutterPx * (tile.size.rowSpan - 1)
+                            val isSelected = selectedTileId == tile.id
+                            val isDropTarget = hoverFolderTargetId == tile.id
+
+                            val targetTileWidthPx = cellPx * tile.size.colSpan + gutterPx * (tile.size.colSpan - 1)
+                            val targetTileHeightPx = cellPx * tile.size.rowSpan + gutterPx * (tile.size.rowSpan - 1)
+
+                            val animatedWidthPxState = animateFloatAsState(
+                                targetValue = targetTileWidthPx,
+                                animationSpec = tileSpringFloat,
+                                label = "tileW_${tile.id}"
+                            )
+                            val animatedHeightPxState = animateFloatAsState(
+                                targetValue = targetTileHeightPx,
+                                animationSpec = tileSpringFloat,
+                                label = "tileH_${tile.id}"
+                            )
+                            val animatedCutoutScaleState = animateFloatAsState(
+                                targetValue = when {
+                                    isDropTarget -> 1.05f
+                                    isDragging -> 1.03f
+                                    isEditMode && isSelected -> 1.0f
+                                    isEditMode -> 0.90f
+                                    else -> 1f
+                                },
+                                animationSpec = tileSpringFloat,
+                                label = "tileCutoutScale_${tile.id}"
+                            )
+
+                            val animatedWidthDp = with(density) { animatedWidthPxState.value.toDp() }
+                            val animatedHeightDp = with(density) { animatedHeightPxState.value.toDp() }
 
                             val shiftDownForFolderPx = if (expandedFolder != null && tile.row >= expandedFolderAfterRow) {
                                 folderExtraHeightPx.roundToInt()
@@ -508,8 +639,9 @@ fun StartScreen(
                             SideEffect {
                                 tileCutouts[tile.id] = TileCutoutEntry(
                                     id = tile.id,
-                                    widthPx = tileWidthPx,
-                                    heightPx = tileHeightPx,
+                                    animatedWidthPx = animatedWidthPxState,
+                                    animatedHeightPx = animatedHeightPxState,
+                                    animatedScale = animatedCutoutScaleState,
                                     baseOffsetX = baseOffsetX,
                                     baseOffsetY = baseOffsetY,
                                     animatedOffset = animatedOffsetState
@@ -532,27 +664,45 @@ fun StartScreen(
 
                             val payload = resolvePayloadForTile(tile, livePayloads)
 
+                            val cycleTileSize: () -> Unit = {
+                                val nextSize = if (tile.isFolder) {
+                                    tile.size.nextForFolder()
+                                } else {
+                                    tile.size.nextForTile(unitColumns)
+                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onResizeTile(tile.id, nextSize)
+                            }
+
                             MetroTileView(
                                 tile = tile,
                                 settings = settings,
                                 livePayload = payload,
                                 tilePhase = tilePhases[tile.id] ?: 0,
                                 isEditMode = isEditMode,
-                                isSelectedInEdit = selectedTileId == tile.id || isDragging,
-                                isDropFolderTarget = hoverFolderTargetId == tile.id,
+                                isSelectedInEdit = isSelected || isDragging,
+                                isDraggingInEdit = isDragging,
+                                isDropFolderTarget = isDropTarget,
                                 isLaunching = isLaunchingApp,
                                 turnstileDelayMs = (tile.row * 16 + tile.col * 10),
                                 iconCache = iconCache,
                                 widgetHost = widgetHost,
                                 onTap = { onTileTap(tile) },
                                 onUnpin = { onUnpinTile(tile.id) },
-                                onRequestResize = { resizeTargetTile = tile },
+                                onRequestResize = cycleTileSize,
                                 onCustomize = { onCustomizeTile(tile.id) },
                                 contacts = contacts,
                                 modifier = Modifier
                                     .offset { finalOffset }
-                                    .size(width = tileWidthDp, height = tileHeightDp)
-                                    .zIndex(if (isDragging) 10f else 1f)
+                                    .size(width = animatedWidthDp, height = animatedHeightDp)
+                                    .zIndex(
+                                        when {
+                                            isDragging -> 30f
+                                            isEditMode && isSelected -> 20f
+                                            isDropTarget -> 15f
+                                            else -> 1f
+                                        }
+                                    )
                                     .pointerInput(tile.id, tiles, stridePx, unitColumns) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = {
@@ -611,6 +761,31 @@ fun StartScreen(
                                         )
                                     }
                             )
+
+                            // Windows 10 Mobile floating corner controls positioned as an unclipped padded
+                            // sibling above all tiles so the full 48.dp touch targets always hit reliably.
+                            if (isEditMode && isSelected && !isDragging) {
+                                SelectedTileEditOverlay(
+                                    tile = tile,
+                                    unitColumns = unitColumns,
+                                    accentColor = accentColor,
+                                    onUnpin = { onUnpinTile(tile.id) },
+                                    onRequestResize = cycleTileSize,
+                                    onCustomize = { onCustomizeTile(tile.id) },
+                                    modifier = Modifier
+                                        .offset {
+                                            IntOffset(
+                                                x = finalOffset.x - overlayPadPx,
+                                                y = finalOffset.y - overlayPadPx
+                                            )
+                                        }
+                                        .size(
+                                            width = animatedWidthDp + SELECTED_TILE_OVERLAY_PAD_DP * 2,
+                                            height = animatedHeightDp + SELECTED_TILE_OVERLAY_PAD_DP * 2
+                                        )
+                                        .zIndex(40f)
+                                )
+                            }
                         }
                     }
 
@@ -666,16 +841,7 @@ fun StartScreen(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .then(
-                                if (isGlassMode) {
-                                    Modifier
-                                        .background(headerFg.copy(alpha = 0.14f), RectangleShape)
-                                        .border(1.dp, headerFg.copy(alpha = 0.55f), RectangleShape)
-                                } else {
-                                    Modifier
-                                        .border(1.5.dp, headerFg.copy(alpha = 0.9f), RectangleShape)
-                                }
-                            ),
+                            .border(1.5.dp, headerFg.copy(alpha = 0.9f), RectangleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -712,65 +878,6 @@ fun StartScreen(
                 )
             }
         }
-
-        // In-window Metro Resize Picker Overlay (avoids Android Pop-Up Window BLASTBufferQueue dtor race)
-        val resizeTile = resizeTargetTile
-        if (resizeTile != null) {
-            val allowedSizes = if (resizeTile.isFolder) {
-                TileSize.allowedForFolder()
-            } else {
-                TileSize.allowedForTile(settings.unitColumns)
-            }
-            val accent = Color(settings.accentColorHex)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .clickable { resizeTargetTile = null }
-                    .padding(24.dp)
-                    .zIndex(20f)
-                    .testTag("tile_resize_overlay"),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
-                        .clickable(enabled = false) {}
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "RESIZE · ${resizeTile.label.uppercase()}",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    allowedSizes.forEach { sizeOption ->
-                        val active = sizeOption == resizeTile.size
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
-                                .clickable {
-                                    resizeTargetTile = null
-                                    onResizeTile(resizeTile.id, sizeOption)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                .testTag("resize_option_${sizeOption.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = if (active) "✓ ${sizeOption.displayName} (${sizeOption.colSpan}×${sizeOption.rowSpan})" else "${sizeOption.displayName} (${sizeOption.colSpan}×${sizeOption.rowSpan})",
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -779,13 +886,31 @@ internal fun StartWallpaperLayer(
     settings: LauncherSettings,
     parallaxOffsetY: Float
 ) {
+    val isBlurEnabled = settings.glassModeEnabled && !settings.performanceMode
+    val blurRadiusDp = if (isBlurEnabled) {
+        MetroGlassStyle.blurRadiusDp(settings.glassIntensity)
+    } else {
+        0.dp
+    }
+    val scale = if (isBlurEnabled) 1.18f else 1.12f
+
     val modifier = Modifier
         .fillMaxSize()
         .graphicsLayer {
-            scaleX = 1.12f
-            scaleY = 1.12f
+            scaleX = scale
+            scaleY = scale
             translationY = parallaxOffsetY
         }
+        .then(
+            if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(
+                    radius = blurRadiusDp,
+                    edgeTreatment = BlurredEdgeTreatment.Rectangle
+                )
+            } else {
+                Modifier
+            }
+        )
 
     when (settings.wallpaperMode) {
         WallpaperMode.BUILTIN_HERO -> Image(

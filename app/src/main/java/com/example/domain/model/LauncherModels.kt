@@ -250,6 +250,7 @@ data class ContactPreviewItem(
 data class LauncherSettings(
     val mediumColumns: Int = 3, // 3 (default -> 6 base units) or 4 ("show more tiles" -> 8 base units)
     val accentColorHex: Long = 0xFF0078D7,
+    val useDynamicAccentColor: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val transparentTiles: Boolean = true,
     val tileOpacity: Float = 0.78f,

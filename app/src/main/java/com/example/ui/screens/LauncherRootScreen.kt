@@ -26,8 +26,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,14 +37,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.SwipeDownAction
+import com.example.domain.model.ThemeMode
 import com.example.domain.model.WallpaperMode
 import com.example.service.NotificationShadeController
 import com.example.ui.components.ActionCenterSheet
+import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.TileCustomizationDialog
 import com.example.ui.components.WindowsStatusBar
 import com.example.ui.components.metroTopBarPadding
@@ -50,6 +55,7 @@ import com.example.ui.components.rememberWindowsStatusBarHeight
 import com.example.ui.state.ActiveOverlay
 import com.example.ui.state.LauncherViewModel
 import com.example.ui.theme.MetroStartTheme
+import com.example.ui.theme.rememberAndroidDynamicAccentHex
 import kotlinx.coroutines.launch
 
 /**
@@ -65,9 +71,11 @@ fun LauncherRootScreen(
     viewModel: LauncherViewModel,
     homePressSignal: Int,
     onReplaceSystemStatusBarChanged: (Boolean) -> Unit = {},
-    onUseSystemWallpaperChanged: (Boolean) -> Unit = {}
+    onUseSystemWallpaperChanged: (Boolean) -> Unit = {},
+    onBackgroundBlurChanged: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
@@ -85,6 +93,20 @@ fun LauncherRootScreen(
     // Synchronize Android live/static wallpaper window flag immediately when toggled
     LaunchedEffect(useSystemWallpaper) {
         onUseSystemWallpaperChanged(useSystemWallpaper)
+    }
+
+    // Synchronize Android 12+ system wallpaper blur behind window
+    val targetSystemBlurPx = if (
+        useSystemWallpaper &&
+        uiState.settings.glassModeEnabled &&
+        !uiState.settings.performanceMode
+    ) {
+        MetroGlassStyle.blurRadiusPx(uiState.settings.glassIntensity, density)
+    } else {
+        0
+    }
+    LaunchedEffect(targetSystemBlurPx) {
+        onBackgroundBlurChanged(targetSystemBlurPx)
     }
 
     val handleSwipeDownNotificationCenter: () -> Unit = {
@@ -127,9 +149,31 @@ fun LauncherRootScreen(
         }
     }
 
+    val useDarkTheme = when (uiState.settings.themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.AUTO -> isSystemInDarkTheme()
+    }
+    val dynamicAccentHex = rememberAndroidDynamicAccentHex(
+        useDark = useDarkTheme,
+        fallbackHex = uiState.settings.accentColorHex
+    )
+    val effectiveAccentHex = if (uiState.settings.useDynamicAccentColor) {
+        dynamicAccentHex
+    } else {
+        uiState.settings.accentColorHex
+    }
+    val effectiveSettings = remember(uiState.settings, effectiveAccentHex) {
+        if (uiState.settings.accentColorHex == effectiveAccentHex) {
+            uiState.settings
+        } else {
+            uiState.settings.copy(accentColorHex = effectiveAccentHex)
+        }
+    }
+
     MetroStartTheme(
-        accentColorHex = uiState.settings.accentColorHex,
-        themeMode = uiState.settings.themeMode
+        accentColorHex = effectiveAccentHex,
+        themeMode = effectiveSettings.themeMode
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Main 2-page HorizontalPager: Page 0 = Start Screen, Page 1 = All Apps
@@ -141,7 +185,7 @@ fun LauncherRootScreen(
                 if (page == 0) {
                     StartScreen(
                         tiles = uiState.tiles,
-                        settings = uiState.settings,
+                        settings = effectiveSettings,
                         livePayloads = uiState.livePayloads,
                         tilePhases = uiState.tilePhases,
                         isEditMode = uiState.isEditMode,
@@ -172,7 +216,7 @@ fun LauncherRootScreen(
                     AllAppsScreen(
                         groupedApps = uiState.groupedApps,
                         recentlyAddedApps = uiState.recentlyAddedApps,
-                        settings = uiState.settings,
+                        settings = effectiveSettings,
                         iconCache = viewModel.iconCache,
                         onAppClick = viewModel::onAppTapped,
                         onPinToStart = viewModel::pinAppToStart,
@@ -262,8 +306,8 @@ fun LauncherRootScreen(
             // Action Center Overlay
             ActionCenterSheet(
                 visible = uiState.activeOverlay == ActiveOverlay.ACTION_CENTER,
-                accentColorHex = uiState.settings.accentColorHex,
-                useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                accentColorHex = effectiveAccentHex,
+                useWindowsStatusBar = effectiveSettings.showWindowsStatusBar,
                 notificationGroups = uiState.notificationGroups,
                 isNotificationAccessEnabled = uiState.isNotificationAccessEnabled,
                 quickActions = uiState.quickActions,
@@ -273,14 +317,14 @@ fun LauncherRootScreen(
                 onClearAll = viewModel::clearAllNotifications,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
                 onClose = viewModel::closeOverlay,
-                glassModeEnabled = uiState.settings.glassModeEnabled && !uiState.settings.performanceMode,
-                glassIntensity = uiState.settings.glassIntensity
+                glassModeEnabled = effectiveSettings.glassModeEnabled && !effectiveSettings.performanceMode,
+                glassIntensity = effectiveSettings.glassIntensity
             )
 
             // Settings Screen Overlay
             if (uiState.activeOverlay == ActiveOverlay.SETTINGS) {
                 SettingsScreen(
-                    settings = uiState.settings,
+                    settings = effectiveSettings,
                     backupJsonDialogContent = uiState.backupJsonDialogContent,
                     onUpdateSettings = viewModel::updateSettings,
                     onUpdateWeatherCity = viewModel::updateWeatherLocation,
@@ -303,8 +347,8 @@ fun LauncherRootScreen(
             // First-run Onboarding Overlay
             if (uiState.activeOverlay == ActiveOverlay.ONBOARDING) {
                 OnboardingScreen(
-                    accentColorHex = uiState.settings.accentColorHex,
-                    useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                    accentColorHex = effectiveAccentHex,
+                    useWindowsStatusBar = effectiveSettings.showWindowsStatusBar,
                     onComplete = viewModel::completeOnboarding
                 )
             }
@@ -314,8 +358,8 @@ fun LauncherRootScreen(
             if (customizing != null) {
                 TileCustomizationDialog(
                     tile = customizing,
-                    unitColumns = uiState.settings.unitColumns,
-                    accentColorHex = uiState.settings.accentColorHex,
+                    unitColumns = effectiveSettings.unitColumns,
+                    accentColorHex = effectiveAccentHex,
                     onSave = { label, color, live, previewStyle, previewUseChildColors ->
                         viewModel.saveTileCustomization(
                             id = customizing.id,
@@ -332,15 +376,15 @@ fun LauncherRootScreen(
                     onUninstall = { viewModel.uninstallApp(customizing.packageName) },
                     onDismiss = viewModel::closeTileCustomization,
                     iconCache = viewModel.iconCache,
-                    monochromeIcons = uiState.settings.monochromeIcons,
-                    hideLabelsOnSmallTiles = uiState.settings.hideLabelsOnSmallTiles
+                    monochromeIcons = effectiveSettings.monochromeIcons,
+                    hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles
                 )
             }
 
             // Windows-style Status Bar occupying the exact top edge (replaces Android status bar)
-            if (uiState.settings.showWindowsStatusBar) {
+            if (effectiveSettings.showWindowsStatusBar) {
                 WindowsStatusBar(
-                    accentColorHex = uiState.settings.accentColorHex,
+                    accentColorHex = effectiveAccentHex,
                     barHeight = windowsStatusBarHeight,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -351,7 +395,7 @@ fun LauncherRootScreen(
                                 viewModel.closeOverlay()
                             }
                         }
-                        .pointerInput(uiState.activeOverlay, uiState.isEditMode, uiState.settings.swipeDownAction) {
+                        .pointerInput(uiState.activeOverlay, uiState.isEditMode, effectiveSettings.swipeDownAction) {
                             if (uiState.activeOverlay == ActiveOverlay.NONE && !uiState.isEditMode) {
                                 var pulled = 0f
                                 detectVerticalDragGestures(
@@ -377,7 +421,7 @@ fun LauncherRootScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .metroTopBarPadding(
-                        useWindowsStatusBar = uiState.settings.showWindowsStatusBar,
+                        useWindowsStatusBar = effectiveSettings.showWindowsStatusBar,
                         windowsStatusBarHeight = windowsStatusBarHeight
                     )
                     .padding(top = 8.dp, start = 12.dp, end = 12.dp)
@@ -385,7 +429,7 @@ fun LauncherRootScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(uiState.settings.accentColorHex), RectangleShape)
+                        .background(Color(effectiveAccentHex), RectangleShape)
                         .clickable { viewModel.clearStatusBanner() }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
