@@ -468,6 +468,12 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    fun setTileLiveEnabled(tileId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            startLayoutRepository.setTileLiveEnabled(tileId, enabled)
+        }
+    }
+
     fun resetAllTileColors() {
         viewModelScope.launch {
             startLayoutRepository.clearAllCustomTileColors()

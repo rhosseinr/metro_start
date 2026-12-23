@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MotionPhotosOff
+import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -181,10 +183,14 @@ fun MetroTileView(
         settings.wallpaperMode != WallpaperMode.NONE
     val isTilesOnlyMode = hasActiveBackground &&
         settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
+    val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
+    val isGlassTileSurface = isGlassMode && tile.tileType != TileType.WIDGET
+    val isAcrylicOverlayTile = isGlassTileSurface && !(tile.tileType == TileType.PHOTOS && tile.liveTileEnabled)
 
     val baseColor = Color(tile.customColorHex ?: settings.accentColorHex)
     val effectiveAlpha = when {
         settings.performanceMode -> 1f
+        isGlassTileSurface -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground)
         isTilesOnlyMode && settings.transparentTiles -> settings.tileOpacity.coerceAtMost(0.86f)
         isTilesOnlyMode -> 0.72f
         settings.transparentTiles && hasActiveBackground -> settings.tileOpacity
@@ -193,10 +199,11 @@ fun MetroTileView(
     }
     val tileSurfaceColor = baseColor.copy(alpha = effectiveAlpha)
 
+    val effectiveTilePhase = if (tile.liveTileEnabled) tilePhase else 0
     val motion = rememberLiveTileMotionState(
         tile = tile,
         payload = livePayload,
-        tilePhase = tilePhase,
+        tilePhase = effectiveTilePhase,
         settings = settings,
         isEditMode = isEditMode,
         hasContacts = contacts.isNotEmpty()
@@ -213,7 +220,8 @@ fun MetroTileView(
     val borderWidth = if (isHighlightedBorder) 2.dp else 1.dp
 
     val combinedScale = editScale * motion.flipDepthScale * motion.pulseScale
-    val showBackByPhase = (tilePhase % 2 == 1) &&
+    val showBackByPhase = tile.liveTileEnabled &&
+        (effectiveTilePhase % 2 == 1) &&
         motion.effectiveAnimation != LiveTileAnimationType.STATIC
 
     Box(
@@ -250,21 +258,40 @@ fun MetroTileView(
                     }
                 }
                 .background(tileSurfaceColor, RectangleShape)
-                .border(borderWidth, borderColor, RectangleShape)
+                .then(
+                    when {
+                        isHighlightedBorder -> Modifier.border(2.dp, Color.White, RectangleShape)
+                        isGlassTileSurface -> Modifier.border(
+                            width = if (motion.pulseGlowAlpha > 0.05f) 1.5.dp else 1.dp,
+                            brush = MetroGlassStyle.glassBorderBrush(
+                                intensity = settings.glassIntensity,
+                                highlighted = motion.pulseGlowAlpha > 0.45f
+                            ),
+                            shape = RectangleShape
+                        )
+                        else -> Modifier.border(borderWidth, borderColor, RectangleShape)
+                    }
+                )
                 .clipToBounds()
                 .clickable(onClick = onTap)
         ) {
+            if (isAcrylicOverlayTile) {
+                MetroGlassPaneOverlay(
+                    intensity = settings.glassIntensity,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-        // Counter-rotate inner content by 180° whenever the whole tile is flipped onto its back face
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    rotationX = if (motion.showFlippedBackFace) 180f else 0f
-                }
-        ) {
-            when {
-                tile.isFolder -> FolderTilePreviewContent(
+            // Counter-rotate inner content by 180° whenever the whole tile is flipped onto its back face
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationX = if (motion.showFlippedBackFace) 180f else 0f
+                    }
+            ) {
+                when {
+                    tile.isFolder -> FolderTilePreviewContent(
                     tile = tile,
                     monochromeIcons = settings.monochromeIcons,
                     hideLabelsOnSmallTiles = settings.hideLabelsOnSmallTiles,
@@ -275,6 +302,13 @@ fun MetroTileView(
                 tile.tileType == TileType.WIDGET && tile.widgetId >= 0 -> WidgetTileContent(
                     tile = tile,
                     widgetHost = widgetHost
+                )
+
+                !tile.liveTileEnabled -> StandardTileFrontFace(
+                    tile = tile,
+                    payload = null,
+                    settings = settings,
+                    iconCache = iconCache
                 )
 
                 tile.tileType == TileType.CONTACT && contacts.isNotEmpty() -> {
@@ -290,7 +324,7 @@ fun MetroTileView(
                                 tile = tile,
                                 contacts = contacts,
                                 settings = settings,
-                                tilePhase = tilePhase
+                                tilePhase = effectiveTilePhase
                             )
                         },
                         back = {
@@ -298,7 +332,7 @@ fun MetroTileView(
                                 tile = tile,
                                 contacts = contacts,
                                 settings = settings,
-                                tilePhase = tilePhase
+                                tilePhase = effectiveTilePhase
                             )
                         }
                     )
@@ -313,7 +347,7 @@ fun MetroTileView(
                                 tile = tile,
                                 payload = livePayload,
                                 settings = settings,
-                                tilePhase = tilePhase,
+                                tilePhase = effectiveTilePhase,
                                 showCaptionPeek = false
                             )
                         }
@@ -322,7 +356,7 @@ fun MetroTileView(
                             tile = tile,
                             payload = livePayload,
                             settings = settings,
-                            tilePhase = tilePhase,
+                            tilePhase = effectiveTilePhase,
                             showCaptionPeek = showBackByPhase
                         )
                     }
@@ -757,7 +791,8 @@ fun SelectedTileEditOverlay(
     onUnpin: () -> Unit,
     onRequestResize: () -> Unit,
     onCustomize: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleLiveTile: ((Boolean) -> Unit)? = null
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val nextSize = if (tile.isFolder) tile.size.nextForFolder() else tile.size.nextForTile(unitColumns)
@@ -842,6 +877,49 @@ fun SelectedTileEditOverlay(
                     tint = Color.White,
                     modifier = Modifier.size(15.dp)
                 )
+            }
+        }
+
+        // Quick Live Tile toggle button (bottom-start corner for Medium/Wide/Large non-folder, non-widget tiles)
+        if (onToggleLiveTile != null &&
+            !tile.isFolder &&
+            tile.tileType != TileType.WIDGET &&
+            tile.size != TileSize.SMALL
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = edgeInset, bottom = edgeInset)
+                    .size(48.dp)
+                    .clickable { onToggleLiveTile(!tile.liveTileEnabled) }
+                    .testTag("toggle_live_${tile.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(
+                            if (tile.liveTileEnabled) accentColor else Color(0xFF1A1A1A),
+                            CircleShape
+                        )
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (tile.liveTileEnabled) {
+                            Icons.Default.MotionPhotosOn
+                        } else {
+                            Icons.Default.MotionPhotosOff
+                        },
+                        contentDescription = if (tile.liveTileEnabled) {
+                            "Turn live tile off for ${tile.label}"
+                        } else {
+                            "Turn live tile on for ${tile.label}"
+                        },
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
 

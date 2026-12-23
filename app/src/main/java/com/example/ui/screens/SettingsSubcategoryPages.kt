@@ -58,10 +58,13 @@ import com.example.domain.model.LiveTileSpeed
 import com.example.domain.model.SwipeDownAction
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TileItem
+import com.example.domain.model.TileType
 import com.example.domain.model.WallpaperMode
 import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
+import com.example.ui.components.MetroGlassPaneOverlay
 import com.example.ui.components.MetroGlassStyle
+import com.example.ui.components.metroGlassBorder
 import java.util.Locale
 
 private data class WeatherCityPreset(val name: String, val lat: Double, val lon: Double)
@@ -101,7 +104,8 @@ fun SettingsSubcategoryContent(
     onRequestContactsPermission: () -> Unit = {},
     hasContactsPermission: Boolean = false,
     contactsCount: Int = 0,
-    onOpenContactsApp: () -> Unit = {}
+    onOpenContactsApp: () -> Unit = {},
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -747,6 +751,95 @@ fun SettingsSubcategoryContent(
                         }
                     }
                 }
+
+                val liveToggleableTiles = buildList {
+                    tiles.forEach { item ->
+                        if (item.isFolder) {
+                            item.folderChildren.forEach { child ->
+                                if (child.tileType != TileType.WIDGET) {
+                                    add(child to item.label)
+                                }
+                            }
+                        } else if (item.tileType != TileType.WIDGET) {
+                            add(item to null)
+                        }
+                    }
+                }
+
+                if (liveToggleableTiles.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    Text(
+                        text = stringResource(R.string.live_tile_per_tile_title),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.live_tile_per_tile_desc),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        liveToggleableTiles.forEach { (tile, folderName) ->
+                            val swatchColor = Color(tile.customColorHex ?: settings.accentColorHex)
+                            val statusText = if (tile.liveTileEnabled) {
+                                stringResource(R.string.live_tile_status_on)
+                            } else {
+                                stringResource(R.string.live_tile_status_off)
+                            }
+                            val subtitleText = if (folderName != null) {
+                                "${stringResource(R.string.live_tile_in_folder_label, folderName)} · $statusText"
+                            } else {
+                                statusText
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RectangleShape)
+                                    .clickable { onToggleTileLive(tile.id, !tile.liveTileEnabled) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("setting_tile_live_row_${tile.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .background(swatchColor, RectangleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = tile.label,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = subtitleText,
+                                        color = if (tile.liveTileEnabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = tile.liveTileEnabled,
+                                    onCheckedChange = { enabled -> onToggleTileLive(tile.id, enabled) },
+                                    modifier = Modifier.testTag("setting_tile_live_toggle_${tile.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             SettingsSubcategory.WEATHER_TILE -> {
@@ -1125,8 +1218,10 @@ private fun GlassTilePreviewStrip(
     } else {
         0.dp
     }
+    val hasActivePreviewBg = settings.showBackgroundPicture && !settings.performanceMode && settings.wallpaperMode != WallpaperMode.NONE
     val previewAlpha = when {
         settings.performanceMode -> 1f
+        isBlurEnabled -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground = hasActivePreviewBg)
         settings.transparentTiles -> settings.tileOpacity
         else -> 1f
     }
@@ -1199,13 +1294,25 @@ private fun GlassTilePreviewStrip(
                             .weight(1f)
                             .height(72.dp)
                             .background(accent.copy(alpha = previewAlpha), RectangleShape)
-                            .border(
-                                1.dp,
-                                if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                RectangleShape
+                            .then(
+                                if (isBlurEnabled) {
+                                    Modifier.metroGlassBorder(intensity = settings.glassIntensity)
+                                } else {
+                                    Modifier.border(
+                                        1.dp,
+                                        if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                        RectangleShape
+                                    )
+                                }
                             )
                             .clipToBounds()
                     ) {
+                        if (isBlurEnabled) {
+                            MetroGlassPaneOverlay(
+                                intensity = settings.glassIntensity,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         Icon(
                             imageVector = icon,
                             contentDescription = label,

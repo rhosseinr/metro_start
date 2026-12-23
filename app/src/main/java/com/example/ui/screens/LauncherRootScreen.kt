@@ -210,7 +210,8 @@ fun LauncherRootScreen(
                         onSwipeDownNotificationCenter = handleSwipeDownNotificationCenter,
                         onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
                         onVisibleTilesChanged = viewModel::onVisibleTilesChanged,
-                        contacts = uiState.contacts
+                        contacts = uiState.contacts,
+                        onToggleTileLive = viewModel::setTileLiveEnabled
                     )
                 } else {
                     AllAppsScreen(
@@ -340,7 +341,8 @@ fun LauncherRootScreen(
                     hasContactsPermission = uiState.hasContactsPermission,
                     contactsCount = uiState.contacts.size,
                     onContactsPermissionUpdated = viewModel::onContactsPermissionUpdated,
-                    onOpenContactsApp = viewModel::openContactsApp
+                    onOpenContactsApp = viewModel::openContactsApp,
+                    onToggleTileLive = viewModel::setTileLiveEnabled
                 )
             }
 

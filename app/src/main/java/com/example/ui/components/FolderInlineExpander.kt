@@ -505,7 +505,7 @@ fun FolderInlineExpander(
                                         tile = child,
                                         settings = settings,
                                         livePayload = livePayloads[child.packageName],
-                                        tilePhase = tilePhases[child.id] ?: 0,
+                                        tilePhase = if (child.liveTileEnabled) tilePhases[child.id] ?: 0 else 0,
                                         isEditMode = false,
                                         isSelectedInEdit = isSelected,
                                         isDropFolderTarget = false,

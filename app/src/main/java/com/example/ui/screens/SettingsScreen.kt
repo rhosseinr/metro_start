@@ -91,7 +91,8 @@ fun SettingsScreen(
     hasContactsPermission: Boolean = false,
     contactsCount: Int = 0,
     onContactsPermissionUpdated: () -> Unit = {},
-    onOpenContactsApp: () -> Unit = {}
+    onOpenContactsApp: () -> Unit = {},
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -345,7 +346,8 @@ fun SettingsScreen(
                                 },
                                 hasContactsPermission = hasContactsPermission,
                                 contactsCount = contactsCount,
-                                onOpenContactsApp = onOpenContactsApp
+                                onOpenContactsApp = onOpenContactsApp,
+                                onToggleTileLive = onToggleTileLive
                             )
                             Spacer(Modifier.height(28.dp))
                         }

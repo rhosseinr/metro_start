@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MotionPhotosOff
+import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -166,7 +168,8 @@ fun StartScreen(
     onDoubleTapEmptySpace: () -> Unit,
     onVisibleTilesChanged: (Set<String>) -> Unit,
     modifier: Modifier = Modifier,
-    contacts: List<ContactPreviewItem> = emptyList()
+    contacts: List<ContactPreviewItem> = emptyList(),
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -423,11 +426,14 @@ fun StartScreen(
                 }
             }
 
-            // Report only visible tile IDs to centralized LiveTileScheduler
+            // Report only visible tiles with Live Tile enabled to centralized LiveTileScheduler
             LaunchedEffect(tiles, scrollState.value, viewportHeightPx) {
                 val topPx = scrollState.value.toFloat()
                 val bottomPx = topPx + viewportHeightPx
                 val visible = tiles.filter { tile ->
+                    if (!tile.liveTileEnabled || tile.isFolder || tile.tileType == TileType.WIDGET) {
+                        return@filter false
+                    }
                     val yStart = tile.row * stridePx
                     val yEnd = yStart + tile.size.rowSpan * stridePx
                     yEnd >= topPx && yStart <= bottomPx
@@ -478,27 +484,85 @@ fun StartScreen(
                                 )
                             }
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .background(accentColor)
-                                    .clickable(onClick = onExitEditMode)
-                                    .padding(horizontal = 12.dp)
-                                    .testTag("edit_mode_done_button")
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = stringResource(R.string.edit_mode_done),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.edit_mode_done),
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                if (selectedTile != null && !selectedTile.isFolder && selectedTile.tileType != TileType.WIDGET) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .background(
+                                                if (selectedTile.liveTileEnabled) {
+                                                    accentColor.copy(alpha = 0.28f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.10f)
+                                                },
+                                                RectangleShape
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (selectedTile.liveTileEnabled) accentColor else Color.White.copy(alpha = 0.3f),
+                                                RectangleShape
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleTileLive(selectedTile.id, !selectedTile.liveTileEnabled)
+                                            }
+                                            .padding(horizontal = 10.dp)
+                                            .testTag("edit_mode_live_toggle")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selectedTile.liveTileEnabled) {
+                                                Icons.Default.MotionPhotosOn
+                                            } else {
+                                                Icons.Default.MotionPhotosOff
+                                            },
+                                            contentDescription = stringResource(
+                                                if (selectedTile.liveTileEnabled) R.string.live_tile_off else R.string.live_tile_on
+                                            ),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(
+                                                if (selectedTile.liveTileEnabled) {
+                                                    R.string.live_tile_edit_label_on
+                                                } else {
+                                                    R.string.live_tile_edit_label_off
+                                                }
+                                            ),
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .background(accentColor)
+                                        .clickable(onClick = onExitEditMode)
+                                        .padding(horizontal = 12.dp)
+                                        .testTag("edit_mode_done_button")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = stringResource(R.string.edit_mode_done),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.edit_mode_done),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 
@@ -772,6 +836,10 @@ fun StartScreen(
                                     onUnpin = { onUnpinTile(tile.id) },
                                     onRequestResize = cycleTileSize,
                                     onCustomize = { onCustomizeTile(tile.id) },
+                                    onToggleLiveTile = { enabled ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleTileLive(tile.id, enabled)
+                                    },
                                     modifier = Modifier
                                         .offset {
                                             IntOffset(

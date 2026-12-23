@@ -4,11 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
+import java.util.function.Consumer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private var homePressSignal by mutableIntStateOf(0)
     private var receiverRegistered = false
     private var hideSystemStatusBar = false
+    private var lastRequestedSystemBlurPx = 0
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -73,6 +77,13 @@ class MainActivity : ComponentActivity() {
         registerReceiver(powerReceiver, filter)
         receiverRegistered = true
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            val listener = Consumer<Boolean> { applySystemWallpaperBlur(lastRequestedSystemBlurPx) }
+            crossWindowBlurListener = listener
+            wm?.addCrossWindowBlurEnabledListener(mainExecutor, listener)
+        }
+
         setContent {
             LauncherRootScreen(
                 viewModel = viewModel,
@@ -87,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private fun applySystemWallpaperFlag(useSystemWallpaper: Boolean) {
         if (useSystemWallpaper) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setFormat(PixelFormat.TRANSLUCENT)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
@@ -95,16 +107,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySystemWallpaperBlur(blurRadiusPx: Int) {
+        lastRequestedSystemBlurPx = blurRadiusPx
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             val canBlur = wm?.isCrossWindowBlurEnabled == true
             if (blurRadiusPx > 0 && canBlur) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(blurRadiusPx)
                 window.attributes = window.attributes.apply {
                     blurBehindRadius = blurRadiusPx
                 }
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(0)
                 window.attributes = window.attributes.apply {
                     blurBehindRadius = 0
                 }
@@ -154,6 +169,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            crossWindowBlurListener?.let { listener ->
+                val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                runCatching { wm?.removeCrossWindowBlurEnabledListener(listener) }
+            }
+            crossWindowBlurListener = null
+        }
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false

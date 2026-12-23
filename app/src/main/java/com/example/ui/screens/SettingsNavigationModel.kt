@@ -133,7 +133,7 @@ enum class SettingsSubcategory(
         title = "Tile updates & speed",
         description = "Enable Live Tiles, choose 3D flip or pulse effect, and set speed",
         icon = Icons.Outlined.Tune,
-        searchKeywords = listOf("live tiles", "flip", "pulse", "3d", "peek", "slide", "animation", "speed", "slow", "fast", "normal")
+        searchKeywords = listOf("live tiles", "flip", "pulse", "3d", "peek", "slide", "animation", "speed", "slow", "fast", "normal", "disable", "static", "per tile", "لایو تایل", "تایل", "غیرفعال", "خاموش", "استاتیک")
     ),
     WEATHER_TILE(
         category = SettingsCategory.LIVE_TILES,

@@ -16,6 +16,13 @@
     <string name="customize_tile">Customize tile</string>
     <string name="live_tile_on">Turn live tile on</string>
     <string name="live_tile_off">Turn live tile off</string>
+    <string name="live_tile_per_tile_title">Live tiles by tile</string>
+    <string name="live_tile_per_tile_desc">Turn live updates and animations on or off for each pinned tile individually.</string>
+    <string name="live_tile_status_on">Live updates on</string>
+    <string name="live_tile_status_off">Static icon only</string>
+    <string name="live_tile_in_folder_label">In %1$s</string>
+    <string name="live_tile_edit_label_on">Live on</string>
+    <string name="live_tile_edit_label_off">Live off</string>
     <string name="app_info">App info</string>
     <string name="uninstall_app">Uninstall</string>
     <string name="folder_default_name">Folder</string>

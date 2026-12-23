@@ -75,12 +75,14 @@ import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
 import kotlinx.coroutines.launch
 
+private val AppListSquareSize = 42.dp
+
 /**
  * Windows 10 Mobile All Apps screen:
- * - Clean header with Back arrow, "All apps" title, and "#A" Jump List button
+ * - Clean header with Back arrow and "All apps" title
  * - Optional "Recently added" section at top
- * - Alphabetical list with crisp accent-bordered square letter headers (Latin, Persian/Arabic, Cyrillic)
- * - Full-screen Jump List grid on tapping "#A" or any letter header
+ * - Alphabetical list with crisp accent-bordered square letter headers matching app icon size (Latin, Persian/Arabic, Cyrillic)
+ * - Full-screen Jump List grid on tapping any letter header
  * - Long-press app row context menu ("Pin to Start", "App info", "Uninstall")
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -167,7 +169,7 @@ fun AllAppsScreen(
                 .padding(bottom = if (settings.showWindowsNavBar) 48.dp else 0.dp)
                 .imePadding()
         ) {
-            // Clean header row: back-to-Start arrow, "All apps" title, and "#A" Jump List shortcut
+            // Clean header row: back-to-Start arrow and "All apps" title
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,29 +193,6 @@ fun AllAppsScreen(
                     fontWeight = FontWeight.Light,
                     modifier = Modifier.weight(1f)
                 )
-                val jumpDesc = stringResource(R.string.jump_list_open)
-                Box(
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .size(48.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
-                            shape = RectangleShape
-                        )
-                        .border(1.dp, accent, RectangleShape)
-                        .semantics { contentDescription = jumpDesc }
-                        .clickable(role = Role.Button) { showJumpList = true }
-                        .testTag("all_apps_jump_list_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "#A",
-                        color = accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
@@ -256,37 +235,46 @@ fun AllAppsScreen(
                 // Alphabetical grouped sections
                 groupedApps.sections.forEach { section ->
                     stickyHeader(key = "header_${section.header}") {
+                        val jumpDesc = stringResource(R.string.jump_list_open)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
                                     if (hasActiveBackground) Color.Transparent else MaterialTheme.colorScheme.background
                                 )
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = 1.dp)
                         ) {
+                            // Keep a 48.dp touch target while aligning the 42.dp square flush with app icons
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(
-                                        if (hasActiveBackground) {
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                        RectangleShape
-                                    )
-                                    .border(1.5.dp, accent, RectangleShape)
-                                    .clickable { showJumpList = true }
+                                    .semantics { contentDescription = jumpDesc }
+                                    .clickable(role = Role.Button) { showJumpList = true }
                                     .testTag("letter_header_${section.header}"),
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                Text(
-                                    text = section.header,
-                                    color = accent,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    modifier = Modifier.padding(start = 10.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(AppListSquareSize)
+                                        .background(
+                                            if (hasActiveBackground) {
+                                                MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            RectangleShape
+                                        )
+                                        .border(1.5.dp, accent, RectangleShape),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = section.header,
+                                        color = accent,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        modifier = Modifier.padding(start = 9.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -437,7 +425,7 @@ private fun AppListRow(
         // Square Windows accent tile icon
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(AppListSquareSize)
                 .background(accent, RectangleShape),
             contentAlignment = Alignment.Center
         ) {

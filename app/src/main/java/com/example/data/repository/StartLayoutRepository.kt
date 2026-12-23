@@ -323,6 +323,22 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(updated)
     }
 
+    suspend fun setTileLiveEnabled(id: String, enabled: Boolean) {
+        val current = startItemsFlow.first()
+        val updated = current.map { item ->
+            when {
+                item.id == id && !item.isFolder -> item.copy(liveTileEnabled = enabled)
+                item.isFolder && item.folderChildren.any { it.id == id } -> item.copy(
+                    folderChildren = item.folderChildren.map { child ->
+                        if (child.id == id) child.copy(liveTileEnabled = enabled) else child
+                    }
+                )
+                else -> item
+            }
+        }
+        persistPackedLayout(updated)
+    }
+
     suspend fun clearAllCustomTileColors() {
         val current = startItemsFlow.first()
         val updated = current.map { item ->

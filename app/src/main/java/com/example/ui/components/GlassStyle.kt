@@ -106,9 +106,9 @@ fun MetroGlassPaneOverlay(
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.10f + 0.10f * k),
-                    Color.White.copy(alpha = 0.03f + 0.04f * k),
-                    Color.Black.copy(alpha = 0.06f * k)
+                    Color.White.copy(alpha = 0.14f + 0.12f * k),
+                    Color.White.copy(alpha = 0.04f + 0.06f * k),
+                    Color.Black.copy(alpha = 0.08f * k)
                 )
             )
         )
@@ -117,22 +117,36 @@ fun MetroGlassPaneOverlay(
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.16f + 0.14f * k),
-                    Color.White.copy(alpha = 0.04f * k),
+                    Color.White.copy(alpha = 0.20f + 0.16f * k),
+                    Color.White.copy(alpha = 0.05f * k),
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.05f + 0.06f * k)
+                    Color.White.copy(alpha = 0.07f + 0.08f * k)
                 ),
                 start = Offset(0f, 0f),
                 end = Offset(size.width, size.height)
             )
         )
 
-        // Crisp 1dp top inner specular rim highlight
+        // Crisp 1dp top & left inner specular rim highlights
         val rimStroke = 1.dp.toPx()
         drawLine(
-            color = Color.White.copy(alpha = 0.30f + 0.30f * k),
+            color = Color.White.copy(alpha = 0.36f + 0.32f * k),
             start = Offset(0f, rimStroke / 2f),
             end = Offset(size.width, rimStroke / 2f),
+            strokeWidth = rimStroke
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.18f + 0.18f * k),
+            start = Offset(rimStroke / 2f, rimStroke),
+            end = Offset(rimStroke / 2f, size.height - rimStroke),
+            strokeWidth = rimStroke
+        )
+
+        // Subtle bottom inner refraction bevel for glass thickness
+        drawLine(
+            color = Color.Black.copy(alpha = 0.16f + 0.12f * k),
+            start = Offset(0f, size.height - rimStroke / 2f),
+            end = Offset(size.width, size.height - rimStroke / 2f),
             strokeWidth = rimStroke
         )
     }
