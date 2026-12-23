@@ -211,7 +211,8 @@ fun LauncherRootScreen(
                         onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
                         onVisibleTilesChanged = viewModel::onVisibleTilesChanged,
                         contacts = uiState.contacts,
-                        onToggleTileLive = viewModel::setTileLiveEnabled
+                        onToggleTileLive = viewModel::setTileLiveEnabled,
+                        weatherSnapshot = uiState.weatherSnapshot
                     )
                 } else {
                     AllAppsScreen(
@@ -349,7 +350,19 @@ fun LauncherRootScreen(
                     onImportLivePhotos = viewModel::importLivePhotos,
                     onOpenGooglePhotosApp = viewModel::openGooglePhotosApp,
                     onRemoveLivePhoto = viewModel::removeLivePhoto,
-                    onClearLivePhotos = viewModel::clearLivePhotos
+                    onClearLivePhotos = viewModel::clearLivePhotos,
+                    weatherSnapshot = uiState.weatherSnapshot,
+                    hasLocationPermission = uiState.hasLocationPermission,
+                    isLocationServiceEnabled = uiState.isLocationServiceEnabled,
+                    isRefreshingWeather = uiState.isRefreshingWeather,
+                    citySearchResults = uiState.citySearchResults,
+                    isSearchingCities = uiState.isSearchingCities,
+                    onLocationPermissionUpdated = viewModel::onLocationPermissionUpdated,
+                    onToggleWeatherUseLocation = viewModel::setWeatherUseDeviceLocation,
+                    onDetectWeatherLocation = { viewModel.refreshWeatherNow(forceDeviceLocation = true) },
+                    onRefreshWeatherNow = { viewModel.refreshWeatherNow(forceDeviceLocation = false) },
+                    onSearchWeatherCities = viewModel::searchWeatherCities,
+                    onClearWeatherCitySearch = viewModel::clearWeatherCitySearch
                 )
             }
 
@@ -387,7 +400,8 @@ fun LauncherRootScreen(
                     iconCache = viewModel.iconCache,
                     monochromeIcons = effectiveSettings.monochromeIcons,
                     hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles,
-                    onManageGooglePhotos = viewModel::openPhotosTileSettings
+                    onManageGooglePhotos = viewModel::openPhotosTileSettings,
+                    onManageWeather = viewModel::openWeatherTileSettings
                 )
             }
 

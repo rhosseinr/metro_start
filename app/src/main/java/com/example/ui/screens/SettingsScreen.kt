@@ -62,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.weather.CitySearchResult
+import com.example.data.weather.WeatherSnapshot
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
@@ -101,7 +103,19 @@ fun SettingsScreen(
     onImportLivePhotos: (List<Uri>) -> Unit = {},
     onOpenGooglePhotosApp: () -> Unit = {},
     onRemoveLivePhoto: (String) -> Unit = {},
-    onClearLivePhotos: () -> Unit = {}
+    onClearLivePhotos: () -> Unit = {},
+    weatherSnapshot: WeatherSnapshot? = null,
+    hasLocationPermission: Boolean = false,
+    isLocationServiceEnabled: Boolean = false,
+    isRefreshingWeather: Boolean = false,
+    citySearchResults: List<CitySearchResult> = emptyList(),
+    isSearchingCities: Boolean = false,
+    onLocationPermissionUpdated: (Boolean) -> Unit = {},
+    onToggleWeatherUseLocation: (Boolean) -> Unit = {},
+    onDetectWeatherLocation: () -> Unit = {},
+    onRefreshWeatherNow: () -> Unit = {},
+    onSearchWeatherCities: (String) -> Unit = {},
+    onClearWeatherCitySearch: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -204,6 +218,10 @@ fun SettingsScreen(
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { onContactsPermissionUpdated() }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted -> onLocationPermissionUpdated(granted) }
 
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
 
@@ -402,7 +420,21 @@ fun SettingsScreen(
                                 },
                                 onOpenGooglePhotosApp = onOpenGooglePhotosApp,
                                 onRemoveLivePhoto = onRemoveLivePhoto,
-                                onClearLivePhotos = onClearLivePhotos
+                                onClearLivePhotos = onClearLivePhotos,
+                                weatherSnapshot = weatherSnapshot,
+                                hasLocationPermission = hasLocationPermission,
+                                isLocationServiceEnabled = isLocationServiceEnabled,
+                                isRefreshingWeather = isRefreshingWeather,
+                                citySearchResults = citySearchResults,
+                                isSearchingCities = isSearchingCities,
+                                onRequestLocationPermission = {
+                                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                },
+                                onToggleWeatherUseLocation = onToggleWeatherUseLocation,
+                                onDetectWeatherLocation = onDetectWeatherLocation,
+                                onRefreshWeatherNow = onRefreshWeatherNow,
+                                onSearchWeatherCities = onSearchWeatherCities,
+                                onClearWeatherCitySearch = onClearWeatherCitySearch
                             )
                             Spacer(Modifier.height(28.dp))
                         }

@@ -70,21 +70,12 @@ import com.example.ui.components.AccentColorPalettePicker
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.repository.PhotoTileRepository
+import com.example.data.weather.CitySearchResult
+import com.example.data.weather.WeatherSnapshot
 import com.example.ui.components.MetroGlassPaneOverlay
 import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.metroGlassBorder
 import java.util.Locale
-
-private data class WeatherCityPreset(val name: String, val lat: Double, val lon: Double)
-
-private val weatherCityPresets = listOf(
-    WeatherCityPreset("Seattle", 47.6062, -122.3321),
-    WeatherCityPreset("New York", 40.7128, -74.0060),
-    WeatherCityPreset("London", 51.5074, -0.1278),
-    WeatherCityPreset("Berlin", 52.5200, 13.4050),
-    WeatherCityPreset("Tehran", 35.6892, 51.3890),
-    WeatherCityPreset("Tokyo", 35.6762, 139.6503)
-)
 
 /**
  * Renders the focused Windows 10 Mobile detail controls for a given [SettingsSubcategory].
@@ -119,7 +110,19 @@ fun SettingsSubcategoryContent(
     onPickFromGooglePhotos: () -> Unit = {},
     onOpenGooglePhotosApp: () -> Unit = {},
     onRemoveLivePhoto: (String) -> Unit = {},
-    onClearLivePhotos: () -> Unit = {}
+    onClearLivePhotos: () -> Unit = {},
+    weatherSnapshot: WeatherSnapshot? = null,
+    hasLocationPermission: Boolean = false,
+    isLocationServiceEnabled: Boolean = false,
+    isRefreshingWeather: Boolean = false,
+    citySearchResults: List<CitySearchResult> = emptyList(),
+    isSearchingCities: Boolean = false,
+    onRequestLocationPermission: () -> Unit = {},
+    onToggleWeatherUseLocation: (Boolean) -> Unit = {},
+    onDetectWeatherLocation: () -> Unit = {},
+    onRefreshWeatherNow: () -> Unit = {},
+    onSearchWeatherCities: (String) -> Unit = {},
+    onClearWeatherCitySearch: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -864,38 +867,36 @@ fun SettingsSubcategoryContent(
             }
 
             SettingsSubcategory.WEATHER_TILE -> {
-                Text(
-                    text = "Weather forecast city",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Powered by Open-Meteo (free, open, no API key). Updates periodically on network connection or when you tap the Weather tile.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    weatherCityPresets.forEach { preset ->
-                        val active = settings.weatherCity == preset.name
-                        Box(
-                            modifier = Modifier
-                                .background(if (active) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                                .clickable { onUpdateWeatherCity(preset.name, preset.lat, preset.lon) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = preset.name,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp
-                            )
+                WeatherTileSettingsSection(
+                    settings = settings,
+                    context = context,
+                    accent = accent,
+                    weatherSnapshot = weatherSnapshot,
+                    hasLocationPermission = hasLocationPermission,
+                    isLocationServiceEnabled = isLocationServiceEnabled,
+                    isRefreshingWeather = isRefreshingWeather,
+                    citySearchResults = citySearchResults,
+                    isSearchingCities = isSearchingCities,
+                    onUpdateSettings = onUpdateSettings,
+                    onUpdateWeatherCity = onUpdateWeatherCity,
+                    onToggleUseDeviceLocation = { enabled ->
+                        if (enabled && !hasLocationPermission) {
+                            onRequestLocationPermission()
+                        } else {
+                            onToggleWeatherUseLocation(enabled)
                         }
-                    }
-                }
+                    },
+                    onDetectLocationNow = {
+                        if (!hasLocationPermission) {
+                            onRequestLocationPermission()
+                        } else {
+                            onDetectWeatherLocation()
+                        }
+                    },
+                    onRefreshWeatherNow = onRefreshWeatherNow,
+                    onSearchCities = onSearchWeatherCities,
+                    onClearCitySearch = onClearWeatherCitySearch
+                )
             }
 
             SettingsSubcategory.PHOTOS_TILE -> {
@@ -1286,6 +1287,12 @@ fun SettingsSubcategoryContent(
                     accent = accent,
                     onClick = onRequestContactsPermission,
                     testTag = "setting_permission_contacts"
+                )
+                MetroFlatButton(
+                    label = stringResource(R.string.permission_location_label),
+                    accent = accent,
+                    onClick = onRequestLocationPermission,
+                    testTag = "setting_permission_location"
                 )
                 MetroFlatButton(
                     label = "Accessibility Service (Double-Tap to Lock Screen)",

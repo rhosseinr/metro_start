@@ -65,6 +65,8 @@ class LauncherSettingsStore @Inject constructor(
         val WEATHER_CITY = stringPreferencesKey("weather_city")
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
         val WEATHER_LON = doublePreferencesKey("weather_lon")
+        val WEATHER_USE_DEVICE_LOCATION = booleanPreferencesKey("weather_use_device_location")
+        val WEATHER_USE_FAHRENHEIT = booleanPreferencesKey("weather_use_fahrenheit")
         val PHOTO_TILE_URIS = stringPreferencesKey("photo_tile_uris")
         val PHOTO_TILE_SHUFFLE = booleanPreferencesKey("photo_tile_shuffle")
         val PHOTO_TILE_SHOW_CAPTION = booleanPreferencesKey("photo_tile_show_caption")
@@ -131,6 +133,8 @@ class LauncherSettingsStore @Inject constructor(
             weatherCity = prefs[Keys.WEATHER_CITY] ?: "Seattle",
             weatherLat = prefs[Keys.WEATHER_LAT] ?: 47.6062,
             weatherLon = prefs[Keys.WEATHER_LON] ?: -122.3321,
+            weatherUseDeviceLocation = prefs[Keys.WEATHER_USE_DEVICE_LOCATION] ?: false,
+            weatherUseFahrenheit = prefs[Keys.WEATHER_USE_FAHRENHEIT] ?: false,
             photoTileUris = photoUris,
             photoTileShuffle = prefs[Keys.PHOTO_TILE_SHUFFLE] ?: false,
             photoTileShowCaption = prefs[Keys.PHOTO_TILE_SHOW_CAPTION] ?: true,
@@ -178,6 +182,8 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.WEATHER_CITY] = next.weatherCity
             prefs[Keys.WEATHER_LAT] = next.weatherLat
             prefs[Keys.WEATHER_LON] = next.weatherLon
+            prefs[Keys.WEATHER_USE_DEVICE_LOCATION] = next.weatherUseDeviceLocation
+            prefs[Keys.WEATHER_USE_FAHRENHEIT] = next.weatherUseFahrenheit
             prefs[Keys.PHOTO_TILE_URIS] = next.photoTileUris.joinToString("\n")
             prefs[Keys.PHOTO_TILE_SHUFFLE] = next.photoTileShuffle
             prefs[Keys.PHOTO_TILE_SHOW_CAPTION] = next.photoTileShowCaption

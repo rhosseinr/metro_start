@@ -76,7 +76,8 @@ fun TileCustomizationDialog(
     iconCache: TileIconCache? = null,
     monochromeIcons: Boolean = true,
     hideLabelsOnSmallTiles: Boolean = false,
-    onManageGooglePhotos: (() -> Unit)? = null
+    onManageGooglePhotos: (() -> Unit)? = null,
+    onManageWeather: (() -> Unit)? = null
 ) {
     var label by remember(tile.id) { mutableStateOf(tile.label) }
     var selectedColor by remember(tile.id) { mutableStateOf(tile.customColorHex) }
@@ -345,6 +346,29 @@ fun TileCustomizationDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.photos_tile_manage_button),
+                            color = onAccent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (tile.tileType == TileType.WEATHER && onManageWeather != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .background(accent, RectangleShape)
+                            .clickable {
+                                onDismiss()
+                                onManageWeather()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("tile_customize_manage_weather"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.weather_manage_button),
                             color = onAccent,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold

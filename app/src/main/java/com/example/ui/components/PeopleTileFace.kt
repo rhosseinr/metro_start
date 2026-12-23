@@ -5,11 +5,12 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,13 +18,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
@@ -34,9 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,30 +52,199 @@ import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import kotlin.math.abs
 
-private val PeopleSlideEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private val PeopleBubbleEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 
 /**
- * Curated jewel-toned Metro portrait palette (top highlight -> deep base) for cohesive
- * contact monograms across dark, light, and translucent glass Start themes.
+ * Refined flat matte palette inspired by Windows 10 Mobile's People Hub avatars.
+ * Used only when a contact has no photo — flat single-tone fills with zero glossy gradients.
  */
-private val PeopleGradientPalettes = listOf(
-    Color(0xFF00C2BE) to Color(0xFF008B8A), // Teal
-    Color(0xFFE03389) to Color(0xFFB1005B), // Magenta
-    Color(0xFFF6AD2B) to Color(0xFFC97800), // Amber
-    Color(0xFF4BB54F) to Color(0xFF287D2C), // Metro Green
-    Color(0xFF39B7EF) to Color(0xFF007FC2), // Cyan
-    Color(0xFFA75EFF) to Color(0xFF721FD4), // Violet
-    Color(0xFFEC4C47) to Color(0xFFB91A16), // Crimson
-    Color(0xFF5B8DEF) to Color(0xFF2B59C3), // Cobalt
-    Color(0xFF26A69A) to Color(0xFF00695C)  // Emerald
+private val PeopleFlatMonogramColors = listOf(
+    Color(0xFF00ABA9), // Teal
+    Color(0xFF1BA1E2), // Cyan
+    Color(0xFF60A917), // Green
+    Color(0xFF008A00), // Emerald
+    Color(0xFFD80073), // Magenta
+    Color(0xFF6A00FF), // Indigo
+    Color(0xFFAA00FF), // Violet
+    Color(0xFFFA6800), // Orange
+    Color(0xFFE51400), // Crimson
+    Color(0xFF647687), // Steel
+    Color(0xFF0050EF), // Cobalt
+    Color(0xFF76608A)  // Mauve
+)
+
+private data class PeopleBubbleSlot(
+    val col: Int,
+    val row: Int,
+    val span: Int = 1
+)
+
+private data class PeopleBubbleLayout(
+    val cols: Int,
+    val rows: Int,
+    val slots: List<PeopleBubbleSlot>
 )
 
 /**
- * Authentic, refined Windows 10 Mobile People / Contacts Live Tile:
- * - Adaptive layout that avoids ugly repeated avatars when contact count is small
- * - Wide & Large spotlight layouts featuring a prominent hero portrait paired with a crisp circular mosaic
- * - Harmonious jewel-toned monogram gradients with subtle inner specular rims
- * - Smooth vertical shutter cycling 1 avatar slot at a time when contacts exceed visible slots
+ * Authentic Windows 10 Mobile People bubble layouts per tile size and available contact count.
+ * Zero outer halo rings, zero divider bars, and zero ugly duplicate faces when count is small.
+ */
+private fun resolvePeopleBubbleLayout(size: TileSize, contactCount: Int): PeopleBubbleLayout = when (size) {
+    TileSize.SMALL -> if (contactCount <= 1) {
+        PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0, span = 1)))
+    } else {
+        PeopleBubbleLayout(
+            cols = 2,
+            rows = 2,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0),
+                PeopleBubbleSlot(0, 1), PeopleBubbleSlot(1, 1)
+            )
+        )
+    }
+
+    TileSize.MEDIUM -> when {
+        contactCount <= 1 -> PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0)))
+        contactCount <= 5 -> PeopleBubbleLayout(
+            cols = 2,
+            rows = 2,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0),
+                PeopleBubbleSlot(0, 1), PeopleBubbleSlot(1, 1)
+            )
+        )
+        contactCount <= 8 -> PeopleBubbleLayout(
+            // Classic 3×3 asymmetric cluster: 1 hero (2×2) + 5 small circles = 6 slots
+            cols = 3,
+            rows = 3,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(2, 1),
+                PeopleBubbleSlot(0, 2), PeopleBubbleSlot(1, 2), PeopleBubbleSlot(2, 2)
+            )
+        )
+        else -> PeopleBubbleLayout(
+            // Classic Windows 10 Mobile Medium 3×3 uniform circular matrix
+            cols = 3,
+            rows = 3,
+            slots = buildList {
+                for (r in 0 until 3) {
+                    for (c in 0 until 3) {
+                        add(PeopleBubbleSlot(c, r))
+                    }
+                }
+            }
+        )
+    }
+
+    TileSize.WIDE -> when {
+        contactCount <= 1 -> PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0)))
+        contactCount == 2 -> PeopleBubbleLayout(2, 1, listOf(PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0)))
+        contactCount == 3 -> PeopleBubbleLayout(
+            3, 1, listOf(PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0), PeopleBubbleSlot(2, 0))
+        )
+        contactCount == 4 -> PeopleBubbleLayout(
+            4, 1, listOf(
+                PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(3, 0)
+            )
+        )
+        contactCount <= 6 -> PeopleBubbleLayout(
+            // 4×2 lattice: 1 hero (2×2) + 4 small = 5 slots
+            cols = 4,
+            rows = 2,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(3, 0),
+                PeopleBubbleSlot(2, 1), PeopleBubbleSlot(3, 1)
+            )
+        )
+        contactCount <= 11 -> PeopleBubbleLayout(
+            // 5×2 lattice: 1 hero (2×2) + 6 small = 7 slots
+            cols = 5,
+            rows = 2,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(3, 0), PeopleBubbleSlot(4, 0),
+                PeopleBubbleSlot(2, 1), PeopleBubbleSlot(3, 1), PeopleBubbleSlot(4, 1)
+            )
+        )
+        else -> PeopleBubbleLayout(
+            // Iconic Windows 10 Mobile Wide 6×3 diagonal dual-hero bubble mosaic (12 slots)
+            cols = 6,
+            rows = 3,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(3, 0), PeopleBubbleSlot(4, 0), PeopleBubbleSlot(5, 0),
+                PeopleBubbleSlot(2, 1), PeopleBubbleSlot(3, 1, span = 2), PeopleBubbleSlot(5, 1),
+                PeopleBubbleSlot(0, 2), PeopleBubbleSlot(1, 2), PeopleBubbleSlot(2, 2), PeopleBubbleSlot(5, 2)
+            )
+        )
+    }
+
+    TileSize.LARGE -> when {
+        contactCount <= 1 -> PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0)))
+        contactCount <= 4 -> PeopleBubbleLayout(
+            cols = 2,
+            rows = 2,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0),
+                PeopleBubbleSlot(0, 1), PeopleBubbleSlot(1, 1)
+            )
+        )
+        contactCount <= 8 -> PeopleBubbleLayout(
+            // 3×3 lattice: 1 hero (2×2) + 5 small = 6 slots
+            cols = 3,
+            rows = 3,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(2, 1),
+                PeopleBubbleSlot(0, 2), PeopleBubbleSlot(1, 2), PeopleBubbleSlot(2, 2)
+            )
+        )
+        contactCount == 9 -> PeopleBubbleLayout(
+            cols = 3,
+            rows = 3,
+            slots = buildList {
+                for (r in 0 until 3) {
+                    for (c in 0 until 3) {
+                        add(PeopleBubbleSlot(c, r))
+                    }
+                }
+            }
+        )
+        else -> PeopleBubbleLayout(
+            // Iconic Windows 10 Mobile Large 4×4 diagonal dual-hero bubble mosaic (10 slots)
+            cols = 4,
+            rows = 4,
+            slots = listOf(
+                PeopleBubbleSlot(0, 0, span = 2),
+                PeopleBubbleSlot(2, 0), PeopleBubbleSlot(3, 0),
+                PeopleBubbleSlot(2, 1), PeopleBubbleSlot(3, 1),
+                PeopleBubbleSlot(0, 2), PeopleBubbleSlot(1, 2),
+                PeopleBubbleSlot(2, 2, span = 2),
+                PeopleBubbleSlot(0, 3), PeopleBubbleSlot(1, 3)
+            )
+        )
+    }
+}
+
+/**
+ * Single source of truth used by [com.example.ui.screens.StartScreen] to determine whether
+ * the People Live Tile has more contacts than visible circular slots and should cycle.
+ */
+fun resolvePeopleVisibleSlotCount(size: TileSize, contactCount: Int): Int {
+    return resolvePeopleBubbleLayout(size, contactCount).slots.size
+}
+
+/**
+ * Authentic Windows 10 Mobile People / Contacts Live Tile:
+ * - Pure flat circular avatars floating directly on the tile's accent/glass surface
+ * - Zero heavy halo border rings, zero horizontal divider lines, zero opaque black bars
+ * - Iconic staggered bubble mosaics on Wide (6×3 dual-hero) and Large (4×4 dual-hero)
+ * - Classic 3×3 bubble grid on Medium and 2×2 on Small
+ * - Independent calm bubble transitions (alternating subtle slide roll & scale-fade pop)
+ * - Tuned spacing and typography for both 3-column standard and 4-column "Show more tiles" mode
  */
 @Composable
 fun PeopleLiveTileFrontFace(
@@ -86,247 +258,213 @@ fun PeopleLiveTileFrontFace(
         return
     }
 
-    val showLabel = tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles
+    val isExtraTilesMode = settings.mediumColumns >= 4
+    val showLabel = tile.size != TileSize.SMALL || (!settings.hideLabelsOnSmallTiles && !isExtraTilesMode)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isCompact = maxWidth < 96.dp
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+
         val outerPad = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> 2.dp
             tile.size == TileSize.SMALL -> 3.dp
-            isCompact -> 5.dp
-            else -> 7.dp
+            isCompact -> 3.5.dp
+            else -> 6.dp
         }
         val gap = when {
-            tile.size == TileSize.SMALL -> 2.5.dp
-            isCompact -> 3.dp
-            else -> 4.dp
+            tile.size == TileSize.SMALL && isVeryCompact -> 1.5.dp
+            tile.size == TileSize.SMALL -> 2.dp
+            isCompact -> 2.dp
+            else -> 3.5.dp
         }
 
-        when {
-            // Single contact spotlight across Medium/Wide/Large
-            contacts.size == 1 && tile.size != TileSize.SMALL -> {
-                PeopleSingleSpotlightFace(
-                    contact = contacts.first(),
-                    label = tile.label,
-                    isWideOrLarge = tile.size == TileSize.WIDE || tile.size == TileSize.LARGE,
-                    isCompact = isCompact,
-                    outerPad = outerPad
-                )
-            }
+        if (contacts.size == 1 && tile.size != TileSize.SMALL) {
+            PeopleSingleContactFace(
+                contact = contacts.first(),
+                label = tile.label,
+                isWide = tile.size == TileSize.WIDE,
+                isCompact = isCompact || maxWidth < 210.dp && tile.size == TileSize.WIDE,
+                outerPad = outerPad,
+                showLabel = showLabel
+            )
+            return@BoxWithConstraints
+        }
 
-            // Wide: Hero spotlight portrait beside a crisp mosaic of circular contacts
-            tile.size == TileSize.WIDE && contacts.size >= 4 -> {
-                PeopleWideSpotlightFace(
-                    contacts = contacts,
-                    liveEnabled = tile.liveTileEnabled,
-                    tilePhase = tilePhase,
-                    outerPad = outerPad,
-                    gap = gap,
-                    isCompact = maxWidth < 190.dp,
-                    label = tile.label,
-                    showLabel = showLabel
-                )
-            }
+        val layout = remember(tile.size, contacts.size) {
+            resolvePeopleBubbleLayout(tile.size, contacts.size)
+        }
+        val shouldCycle = tile.liveTileEnabled && contacts.size > layout.slots.size
 
-            // Large: Editorial hero row (1 large + 2 medium) above a rich circular mosaic
-            tile.size == TileSize.LARGE && contacts.size >= 5 -> {
-                PeopleLargeEditorialFace(
-                    contacts = contacts,
-                    liveEnabled = tile.liveTileEnabled,
-                    tilePhase = tilePhase,
-                    outerPad = outerPad,
-                    gap = gap,
-                    isCompact = maxWidth < 190.dp,
-                    label = tile.label,
-                    showLabel = showLabel
-                )
-            }
+        PeopleBubbleLattice(
+            layout = layout,
+            contacts = contacts,
+            shouldCycle = shouldCycle,
+            tilePhase = tilePhase,
+            outerPad = outerPad,
+            gap = gap
+        )
 
-            // Small & Medium (or compact counts): clean adaptive mosaic without ugly repetition
-            else -> {
-                val (cols, rows) = resolveAdaptiveGrid(tile.size, contacts.size)
-                PeopleMosaicGrid(
-                    contacts = contacts,
-                    cols = cols,
-                    rows = rows,
-                    outerPad = outerPad,
-                    gap = gap,
-                    liveEnabled = tile.liveTileEnabled,
-                    tilePhase = tilePhase,
-                    bottomLabelReserve = if (showLabel && tile.size != TileSize.SMALL) 14.dp else 0.dp
-                )
-                if (showLabel && tile.size != TileSize.SMALL) {
-                    PeopleBottomLabelScrim(label = tile.label, isCompact = isCompact)
-                }
-            }
+        if (showLabel && tile.size != TileSize.SMALL) {
+            PeopleSubtleCornerLabel(
+                label = tile.label,
+                isCompact = isCompact || (tile.size == TileSize.WIDE && maxHeight < 100.dp)
+            )
         }
     }
 }
 
 /**
- * Elegant silhouette mosaic displayed on the People tile when Contacts permission
- * has not yet been granted or no contacts exist — far richer than a plain static icon.
+ * Pure flat circular silhouette mosaic shown before Contacts permission is granted.
+ * Mirrors the exact Windows 10 Mobile bubble geometry without borders or divider lines.
  */
 @Composable
 fun PeoplePlaceholderFrontFace(
     tile: TileItem,
     settings: LauncherSettings
 ) {
-    val showLabel = tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles
+    val isExtraTilesMode = settings.mediumColumns >= 4
+    val showLabel = tile.size != TileSize.SMALL || (!settings.hideLabelsOnSmallTiles && !isExtraTilesMode)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isCompact = maxWidth < 96.dp
-        val outerPad = when {
-            tile.size == TileSize.SMALL -> 4.dp
-            isCompact -> 6.dp
-            else -> 10.dp
-        }
-        val gap = if (tile.size == TileSize.SMALL) 2.5.dp else 4.dp
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
 
-        val (cols, rows) = when (tile.size) {
-            TileSize.SMALL -> 2 to 2
-            TileSize.MEDIUM -> 3 to 2
-            TileSize.WIDE -> 4 to 2
-            TileSize.LARGE -> 3 to 3
+        val outerPad = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> 2.dp
+            tile.size == TileSize.SMALL -> 3.dp
+            isCompact -> 4.dp
+            else -> 7.dp
+        }
+        val gap = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> 1.5.dp
+            tile.size == TileSize.SMALL -> 2.dp
+            isCompact -> 2.5.dp
+            else -> 4.dp
+        }
+
+        // Use the iconic full bubble layout for placeholder silhouettes on every tile size
+        val layout = remember(tile.size) {
+            val previewCount = when (tile.size) {
+                TileSize.SMALL -> 4
+                TileSize.MEDIUM -> 9
+                TileSize.WIDE -> 12
+                TileSize.LARGE -> 10
+            }
+            resolvePeopleBubbleLayout(tile.size, previewCount)
         }
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(outerPad)
-                .padding(bottom = if (showLabel && tile.size != TileSize.SMALL) 14.dp else 0.dp),
+                .padding(outerPad),
             contentAlignment = Alignment.Center
         ) {
-            val cellW = (maxWidth - gap * (cols - 1)) / cols
-            val cellH = (maxHeight - gap * (rows - 1)) / rows
-            val diameter = minOf(cellW, cellH).coerceAtLeast(10.dp)
+            val cellW = (maxWidth - gap * (layout.cols - 1)) / layout.cols
+            val cellH = (maxHeight - gap * (layout.rows - 1)) / layout.rows
+            val unitSize = minOf(cellW, cellH).coerceAtLeast(8.dp)
+            val totalW = unitSize * layout.cols + gap * (layout.cols - 1)
+            val totalH = unitSize * layout.rows + gap * (layout.rows - 1)
 
-            Column(
-                verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                for (r in 0 until rows) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+            Box(modifier = Modifier.size(width = totalW, height = totalH)) {
+                layout.slots.forEachIndexed { idx, slot ->
+                    val diameter = unitSize * slot.span + gap * (slot.span - 1)
+                    val x = (unitSize + gap) * slot.col
+                    val y = (unitSize + gap) * slot.row
+                    val isHero = slot.span >= 2
+                    val fillAlpha = when {
+                        isHero -> 0.24f
+                        idx % 3 == 0 -> 0.18f
+                        idx % 2 == 0 -> 0.13f
+                        else -> 0.10f
+                    }
+                    val iconAlpha = when {
+                        isHero -> 0.94f
+                        idx % 3 == 0 -> 0.78f
+                        idx % 2 == 0 -> 0.60f
+                        else -> 0.45f
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .offset(x = x, y = y)
+                            .size(diameter)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = fillAlpha), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        for (c in 0 until cols) {
-                            val idx = r * cols + c
-                            val fillAlpha = when {
-                                idx % 4 == 0 -> 0.24f
-                                idx % 3 == 0 -> 0.17f
-                                else -> 0.11f
-                            }
-                            val iconAlpha = when {
-                                idx % 4 == 0 -> 0.92f
-                                idx % 3 == 0 -> 0.72f
-                                else -> 0.48f
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(diameter)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = fillAlpha), CircleShape)
-                                    .border(0.75.dp, Color.White.copy(alpha = fillAlpha + 0.10f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = if (idx == 0) tile.label else null,
-                                    tint = Color.White.copy(alpha = iconAlpha),
-                                    modifier = Modifier.size(diameter * 0.56f)
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = if (idx == 0) tile.label else null,
+                            tint = Color.White.copy(alpha = iconAlpha),
+                            modifier = Modifier.size(diameter * 0.58f)
+                        )
                     }
                 }
             }
         }
 
         if (showLabel && tile.size != TileSize.SMALL) {
-            PeopleBottomLabelScrim(label = tile.label, isCompact = isCompact)
-        }
-    }
-}
-
-private fun resolveAdaptiveGrid(size: TileSize, contactCount: Int): Pair<Int, Int> {
-    return when (size) {
-        TileSize.SMALL -> when {
-            contactCount <= 1 -> 1 to 1
-            else -> 2 to 2
-        }
-        TileSize.MEDIUM -> when {
-            contactCount <= 4 -> 2 to 2
-            else -> 3 to 3
-        }
-        TileSize.WIDE -> when {
-            contactCount <= 2 -> 2 to 1
-            contactCount <= 3 -> 3 to 1
-            else -> 4 to 2
-        }
-        TileSize.LARGE -> when {
-            contactCount <= 4 -> 2 to 2
-            else -> 3 to 3
+            PeopleSubtleCornerLabel(
+                label = tile.label,
+                isCompact = isCompact || (tile.size == TileSize.WIDE && maxHeight < 100.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun PeopleSingleSpotlightFace(
+private fun PeopleSingleContactFace(
     contact: ContactPreviewItem,
     label: String,
-    isWideOrLarge: Boolean,
+    isWide: Boolean,
     isCompact: Boolean,
-    outerPad: Dp
+    outerPad: Dp,
+    showLabel: Boolean
 ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(outerPad)
     ) {
-        val diameter = if (isWideOrLarge) {
-            minOf(maxWidth * 0.44f, maxHeight * 0.72f)
+        val diameter = if (isWide) {
+            minOf(maxWidth * 0.42f, maxHeight * 0.80f)
         } else {
-            minOf(maxWidth, maxHeight) * 0.58f
+            minOf(maxWidth, maxHeight) * 0.62f
         }.coerceAtLeast(24.dp)
 
-        if (isWideOrLarge) {
+        if (isWide) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = if (isCompact) 4.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(diameter)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
-                        .padding(2.dp)
-                ) {
-                    ContactCircleAvatar(
-                        contact = contact,
-                        diameter = diameter - 4.dp,
-                        isHero = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                ContactFlatCircleAvatar(
+                    contact = contact,
+                    diameter = diameter,
+                    isHero = true,
+                    modifier = Modifier.size(diameter)
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = contact.displayName,
                         color = Color.White,
-                        fontSize = if (isCompact) 13.sp else 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompact) 12.sp else 16.sp,
+                        fontWeight = FontWeight.Light,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        color = Color.White.copy(alpha = 0.76f),
-                        fontSize = if (isCompact) 10.sp else 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (showLabel) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = if (isCompact) 9.5.sp else 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         } else {
@@ -335,25 +473,18 @@ private fun PeopleSingleSpotlightFace(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(diameter)
-                        .border(1.25.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                        .padding(2.dp)
-                ) {
-                    ContactCircleAvatar(
-                        contact = contact,
-                        diameter = diameter - 4.dp,
-                        isHero = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
+                ContactFlatCircleAvatar(
+                    contact = contact,
+                    diameter = diameter,
+                    isHero = true,
+                    modifier = Modifier.size(diameter)
+                )
+                Spacer(Modifier.height(if (isCompact) 2.dp else 4.dp))
                 Text(
                     text = contact.displayName,
                     color = Color.White,
-                    fontSize = if (isCompact) 10.sp else 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = if (isCompact) 9.5.sp else 12.sp,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -363,358 +494,159 @@ private fun PeopleSingleSpotlightFace(
 }
 
 @Composable
-private fun PeopleWideSpotlightFace(
+private fun PeopleBubbleLattice(
+    layout: PeopleBubbleLayout,
     contacts: List<ContactPreviewItem>,
-    liveEnabled: Boolean,
+    shouldCycle: Boolean,
     tilePhase: Int,
     outerPad: Dp,
-    gap: Dp,
-    isCompact: Boolean,
-    label: String,
-    showLabel: Boolean
+    gap: Dp
 ) {
-    val heroIndex = if (liveEnabled && contacts.size > 1) tilePhase % contacts.size else 0
-    val heroContact = contacts[heroIndex]
-    val gridContacts = remember(contacts, heroIndex) {
-        contacts.filterIndexed { i, _ -> i != heroIndex }.ifEmpty { contacts }
-    }
-    val cols = if (gridContacts.size >= 8) 4 else 3
-    val rows = 2
+    val slotCount = layout.slots.size
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(outerPad)
-                .padding(bottom = if (showLabel) 8.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
-        ) {
-            // Left: Featured circular portrait with subtle halo ring
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(0.42f),
-                contentAlignment = Alignment.Center
-            ) {
-                val heroDiameter = (minOf(maxWidth, maxHeight) * 0.90f).coerceAtLeast(28.dp)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(outerPad),
+        contentAlignment = Alignment.Center
+    ) {
+        val cellW = (maxWidth - gap * (layout.cols - 1)) / layout.cols
+        val cellH = (maxHeight - gap * (layout.rows - 1)) / layout.rows
+        val unitSize = minOf(cellW, cellH).coerceAtLeast(8.dp)
+        val totalW = unitSize * layout.cols + gap * (layout.cols - 1)
+        val totalH = unitSize * layout.rows + gap * (layout.rows - 1)
+
+        Box(modifier = Modifier.size(width = totalW, height = totalH)) {
+            layout.slots.forEachIndexed { slotIdx, slot ->
+                val diameter = unitSize * slot.span + gap * (slot.span - 1)
+                val x = (unitSize + gap) * slot.col
+                val y = (unitSize + gap) * slot.row
+                val isHero = slot.span >= 2
+
+                // Rotate one bubble per calm tick in a visually scattered coprime sequence
+                val effectiveShift = if (shouldCycle) {
+                    val fullRounds = tilePhase / slotCount
+                    val rem = tilePhase % slotCount
+                    val slotOrder = (slotIdx * 7) % slotCount
+                    val slotCycles = fullRounds + if (slotOrder < rem) 1 else 0
+                    slotCycles * slotCount
+                } else {
+                    0
+                }
+                val contact = contacts[(slotIdx + effectiveShift) % contacts.size]
+                val useScalePop = slotIdx % 2 == 1
+
                 Box(
                     modifier = Modifier
-                        .size(heroDiameter)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                        .padding(2.dp)
+                        .offset(x = x, y = y)
+                        .size(diameter)
                         .clip(CircleShape)
                 ) {
                     AnimatedContent(
-                        targetState = heroContact,
+                        targetState = contact,
                         transitionSpec = {
-                            (slideInVertically(tween(460, easing = PeopleSlideEasing)) { it } + fadeIn(tween(300)))
-                                .togetherWith(slideOutVertically(tween(460, easing = PeopleSlideEasing)) { -it } + fadeOut(tween(240)))
+                            if (useScalePop) {
+                                (scaleIn(tween(420, easing = PeopleBubbleEasing), initialScale = 0.72f) +
+                                    fadeIn(tween(280)))
+                                    .togetherWith(
+                                        scaleOut(tween(340, easing = PeopleBubbleEasing), targetScale = 0.72f) +
+                                            fadeOut(tween(220))
+                                    )
+                            } else {
+                                (slideInVertically(tween(440, easing = PeopleBubbleEasing)) { it } +
+                                    fadeIn(tween(260)))
+                                    .togetherWith(
+                                        slideOutVertically(tween(440, easing = PeopleBubbleEasing)) { -it } +
+                                            fadeOut(tween(220))
+                                    )
+                            }
                         },
-                        label = "peopleWideHero"
-                    ) { target ->
-                        ContactCircleAvatar(
-                            contact = target,
-                            diameter = heroDiameter - 4.dp,
-                            isHero = true,
+                        label = "peopleBubble_${slot.col}_${slot.row}"
+                    ) { targetContact ->
+                        ContactFlatCircleAvatar(
+                            contact = targetContact,
+                            diameter = diameter,
+                            isHero = isHero,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             }
-
-            // Right: Tight clean mosaic of secondary circular contacts
-            Box(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                contentAlignment = Alignment.Center
-            ) {
-                PeopleMosaicGrid(
-                    contacts = gridContacts,
-                    cols = cols,
-                    rows = rows,
-                    outerPad = 0.dp,
-                    gap = gap,
-                    liveEnabled = liveEnabled,
-                    tilePhase = tilePhase,
-                    bottomLabelReserve = 0.dp
-                )
-            }
-        }
-
-        if (showLabel) {
-            PeopleBottomLabelScrim(label = label, isCompact = isCompact)
         }
     }
 }
 
+/**
+ * Authentic Windows 10 Mobile tile label placed directly at BottomStart (automatically BottomRight in RTL)
+ * with only a feather-light text shadow and ultra-subtle corner fade so contact faces stay bright.
+ */
 @Composable
-private fun PeopleLargeEditorialFace(
-    contacts: List<ContactPreviewItem>,
-    liveEnabled: Boolean,
-    tilePhase: Int,
-    outerPad: Dp,
-    gap: Dp,
-    isCompact: Boolean,
-    label: String,
-    showLabel: Boolean
-) {
-    val heroIndex = if (liveEnabled && contacts.size > 1) tilePhase % contacts.size else 0
-    val heroContact = contacts[heroIndex]
-    val secondaryPool = remember(contacts, heroIndex) {
-        contacts.filterIndexed { i, _ -> i != heroIndex }.ifEmpty { contacts }
-    }
-    val upperPair = secondaryPool.take(2)
-    val lowerPool = secondaryPool.drop(2).ifEmpty { secondaryPool }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(outerPad)
-                .padding(bottom = if (showLabel) 14.dp else 0.dp),
-            verticalArrangement = Arrangement.spacedBy(gap)
-        ) {
-            // Top spotlight band: 1 hero avatar + name caption + 2 stacked companion avatars
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.18f),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1.65f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val heroDiameter = (minOf(maxWidth, maxHeight) * 0.88f).coerceAtLeast(36.dp)
-                    Box(
-                        modifier = Modifier
-                            .size(heroDiameter)
-                            .border(1.5.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-                            .padding(2.5.dp)
-                            .clip(CircleShape)
-                    ) {
-                        AnimatedContent(
-                            targetState = heroContact,
-                            transitionSpec = {
-                                (slideInVertically(tween(460, easing = PeopleSlideEasing)) { it } + fadeIn(tween(300)))
-                                    .togetherWith(slideOutVertically(tween(460, easing = PeopleSlideEasing)) { -it } + fadeOut(tween(240)))
-                            },
-                            label = "peopleLargeHero"
-                        ) { target ->
-                            ContactCircleAvatar(
-                                contact = target,
-                                diameter = heroDiameter - 5.dp,
-                                isHero = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    upperPair.forEach { companion ->
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val compD = (minOf(maxWidth, maxHeight) * 0.94f).coerceAtLeast(20.dp)
-                            ContactCircleAvatar(
-                                contact = companion,
-                                diameter = compD,
-                                isHero = false,
-                                modifier = Modifier.size(compD)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Bottom subtle divider + dense portrait mosaic
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Color.White.copy(alpha = 0.14f))
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                val (lowerCols, lowerRows) = if (lowerPool.size >= 8) 4 to 2 else 4 to 1
-                PeopleMosaicGrid(
-                    contacts = lowerPool,
-                    cols = lowerCols,
-                    rows = lowerRows,
-                    outerPad = 0.dp,
-                    gap = gap,
-                    liveEnabled = liveEnabled,
-                    tilePhase = tilePhase,
-                    bottomLabelReserve = 0.dp
-                )
-            }
-        }
-
-        if (showLabel) {
-            PeopleBottomLabelScrim(label = label, isCompact = isCompact)
-        }
-    }
-}
-
-@Composable
-private fun PeopleMosaicGrid(
-    contacts: List<ContactPreviewItem>,
-    cols: Int,
-    rows: Int,
-    outerPad: Dp,
-    gap: Dp,
-    liveEnabled: Boolean,
-    tilePhase: Int,
-    bottomLabelReserve: Dp
-) {
-    val slots = cols * rows
-    val shouldCycle = liveEnabled && contacts.size > slots
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(outerPad)
-            .padding(bottom = bottomLabelReserve),
-        contentAlignment = Alignment.Center
-    ) {
-        val circleW = (maxWidth - gap * (cols - 1)) / cols
-        val circleH = (maxHeight - gap * (rows - 1)) / rows
-        val diameter = minOf(circleW, circleH).coerceAtLeast(10.dp)
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            for (r in 0 until rows) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (c in 0 until cols) {
-                        val slotIdx = r * cols + c
-                        // Rotate exactly one circle per calm tick using a step coprime to slot counts
-                        val effectiveShift = if (shouldCycle) {
-                            val fullRounds = tilePhase / slots
-                            val rem = tilePhase % slots
-                            val slotOrder = (slotIdx * 7) % slots
-                            val slotCycles = fullRounds + if (slotOrder < rem) 1 else 0
-                            slotCycles * slots
-                        } else {
-                            0
-                        }
-                        val contactIdx = (slotIdx + effectiveShift) % contacts.size
-                        val contact = contacts[contactIdx]
-
-                        Box(
-                            modifier = Modifier
-                                .size(diameter)
-                                .clip(CircleShape)
-                        ) {
-                            AnimatedContent(
-                                targetState = contact,
-                                transitionSpec = {
-                                    (slideInVertically(tween(420, easing = PeopleSlideEasing)) { it } + fadeIn(tween(260)))
-                                        .togetherWith(slideOutVertically(tween(420, easing = PeopleSlideEasing)) { -it } + fadeOut(tween(220)))
-                                },
-                                label = "peopleCircle_${r}_$c"
-                            ) { targetContact ->
-                                ContactCircleAvatar(
-                                    contact = targetContact,
-                                    diameter = diameter,
-                                    isHero = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.PeopleBottomLabelScrim(label: String, isCompact: Boolean) {
+private fun BoxScope.PeopleSubtleCornerLabel(label: String, isCompact: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isCompact) 22.dp else 28.dp)
+            .height(if (isCompact) 18.dp else 24.dp)
             .align(Alignment.BottomCenter)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.50f))
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f))
                 )
             )
     )
     Text(
         text = label,
         color = Color.White,
-        fontSize = if (isCompact) 10.sp else 11.5.sp,
-        fontWeight = FontWeight.Normal,
+        style = TextStyle(
+            fontSize = if (isCompact) 9.5.sp else 11.5.sp,
+            fontWeight = FontWeight.Normal,
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = 0.55f),
+                offset = Offset(0f, 1f),
+                blurRadius = 3f
+            )
+        ),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .align(Alignment.BottomStart)
-            .padding(start = 7.dp, end = 22.dp, bottom = 4.dp)
+            .padding(
+                start = if (isCompact) 5.dp else 7.dp,
+                end = if (isCompact) 16.dp else 22.dp,
+                bottom = if (isCompact) 2.5.dp else 4.dp
+            )
     )
 }
 
+/**
+ * Pure flat circular contact avatar matching Windows 10 Mobile:
+ * no double halo ring, no white border stroke, no glossy gradient.
+ */
 @Composable
-private fun ContactCircleAvatar(
+private fun ContactFlatCircleAvatar(
     contact: ContactPreviewItem,
     diameter: Dp,
     isHero: Boolean,
     modifier: Modifier = Modifier
 ) {
     val monogram = remember(contact.displayName, isHero, diameter) {
-        buildContactMonogram(contact.displayName, allowTwoChars = isHero && diameter >= 46.dp)
+        buildContactMonogram(contact.displayName, allowTwoChars = isHero && diameter >= 44.dp)
     }
-    val (topTint, bottomTint) = PeopleGradientPalettes[
-        abs(contact.displayName.hashCode()) % PeopleGradientPalettes.size
+    val flatTint = PeopleFlatMonogramColors[
+        abs(contact.displayName.hashCode()) % PeopleFlatMonogramColors.size
     ]
     val fontSize = when {
-        diameter >= 64.dp -> 22.sp
-        diameter >= 48.dp -> 17.sp
-        diameter >= 36.dp -> 13.5.sp
-        diameter >= 26.dp -> 11.sp
-        diameter >= 18.dp -> 9.sp
+        diameter >= 68.dp -> 24.sp
+        diameter >= 50.dp -> 18.sp
+        diameter >= 38.dp -> 14.sp
+        diameter >= 28.dp -> 11.5.sp
+        diameter >= 20.dp -> 9.sp
         else -> 7.5.sp
     }
 
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(topTint.copy(alpha = 0.96f), bottomTint.copy(alpha = 0.96f))
-                ),
-                CircleShape
-            )
-            .border(
-                width = if (isHero) 0.9.dp else 0.6.dp,
-                color = Color.White.copy(alpha = 0.22f),
-                shape = CircleShape
-            ),
+            .background(flatTint, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (!contact.photoThumbUri.isNullOrBlank()) {
@@ -729,7 +661,7 @@ private fun ContactCircleAvatar(
                 text = monogram,
                 color = Color.White,
                 fontSize = fontSize,
-                fontWeight = if (isHero) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (isHero) FontWeight.Light else FontWeight.Normal,
                 maxLines = 1
             )
         }

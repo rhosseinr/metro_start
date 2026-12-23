@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,80 +60,119 @@ fun FolderTilePreviewContent(
     val useChildColors = useChildColorsOverride ?: tile.folderPreviewUseChildColors
     val displayLabel = labelOverride ?: tile.label
     val isSmall = tile.size == TileSize.SMALL
-    val showLabel = !isSmall || !hideLabelsOnSmallTiles
-    val bottomReserve = if (isSmall) 0.dp else 16.dp
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(if (isSmall) 4.dp else 7.dp)
-    ) {
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = bottomReserve)
-
-        when (style) {
-            FolderPreviewStyle.GRID_2X2 -> FolderPreviewGrid(
-                children = tile.folderChildren,
-                rows = 2,
-                cols = 2,
-                spacing = if (isSmall) 2.dp else 3.dp,
-                iconSize = if (isSmall) 11.dp else 18.dp,
-                useChildColors = useChildColors,
-                accentColorHex = accentColorHex,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                modifier = contentModifier
-            )
-
-            FolderPreviewStyle.GRID_3X3 -> FolderPreviewGrid(
-                children = tile.folderChildren,
-                rows = 3,
-                cols = 3,
-                spacing = if (isSmall) 1.5.dp else 2.dp,
-                iconSize = if (isSmall) 8.dp else 12.dp,
-                useChildColors = useChildColors,
-                accentColorHex = accentColorHex,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                modifier = contentModifier
-            )
-
-            FolderPreviewStyle.HERO_SPLIT -> FolderPreviewHeroSplit(
-                children = tile.folderChildren,
-                spacing = if (isSmall) 2.dp else 3.dp,
-                isSmall = isSmall,
-                useChildColors = useChildColors,
-                accentColorHex = accentColorHex,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                modifier = contentModifier
-            )
-
-            FolderPreviewStyle.LIST_STACK -> FolderPreviewListStack(
-                children = tile.folderChildren,
-                spacing = if (isSmall) 1.5.dp else 2.5.dp,
-                isSmall = isSmall,
-                useChildColors = useChildColors,
-                accentColorHex = accentColorHex,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                modifier = contentModifier
-            )
-
-            FolderPreviewStyle.SINGLE_ICON -> FolderPreviewSingleIcon(
-                children = tile.folderChildren,
-                isSmall = isSmall,
-                useChildColors = useChildColors,
-                accentColorHex = accentColorHex,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                modifier = contentModifier
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val showLabel = !isSmall || (!hideLabelsOnSmallTiles && !isVeryCompact)
+        val bottomReserve = when {
+            isSmall -> 0.dp
+            isCompact -> 13.dp
+            else -> 16.dp
+        }
+        val outerPad = when {
+            isSmall && isVeryCompact -> 2.5.dp
+            isSmall -> 4.dp
+            isCompact -> 4.5.dp
+            else -> 7.dp
         }
 
-        if (showLabel) {
-            FolderPreviewBottomLabel(text = displayLabel, isSmall = isSmall)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(outerPad)
+        ) {
+            val contentModifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = bottomReserve)
+
+            when (style) {
+                FolderPreviewStyle.GRID_2X2 -> FolderPreviewGrid(
+                    children = tile.folderChildren,
+                    rows = 2,
+                    cols = 2,
+                    spacing = when {
+                        isSmall && isVeryCompact -> 1.5.dp
+                        isSmall -> 2.dp
+                        isCompact -> 2.dp
+                        else -> 3.dp
+                    },
+                    iconSize = when {
+                        isSmall && isVeryCompact -> 9.dp
+                        isSmall -> 11.dp
+                        isCompact -> 14.dp
+                        else -> 18.dp
+                    },
+                    useChildColors = useChildColors,
+                    accentColorHex = accentColorHex,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    modifier = contentModifier
+                )
+
+                FolderPreviewStyle.GRID_3X3 -> FolderPreviewGrid(
+                    children = tile.folderChildren,
+                    rows = 3,
+                    cols = 3,
+                    spacing = if (isSmall || isCompact) 1.5.dp else 2.dp,
+                    iconSize = when {
+                        isSmall && isVeryCompact -> 6.5.dp
+                        isSmall -> 8.dp
+                        isCompact -> 9.5.dp
+                        else -> 12.dp
+                    },
+                    useChildColors = useChildColors,
+                    accentColorHex = accentColorHex,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    modifier = contentModifier
+                )
+
+                FolderPreviewStyle.HERO_SPLIT -> FolderPreviewHeroSplit(
+                    children = tile.folderChildren,
+                    spacing = if (isSmall || isCompact) 1.5.dp else 3.dp,
+                    isSmall = isSmall,
+                    isCompact = isCompact,
+                    isVeryCompact = isVeryCompact,
+                    useChildColors = useChildColors,
+                    accentColorHex = accentColorHex,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    modifier = contentModifier
+                )
+
+                FolderPreviewStyle.LIST_STACK -> FolderPreviewListStack(
+                    children = tile.folderChildren,
+                    spacing = if (isSmall || isCompact) 1.5.dp else 2.5.dp,
+                    isSmall = isSmall,
+                    isCompact = isCompact,
+                    useChildColors = useChildColors,
+                    accentColorHex = accentColorHex,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    modifier = contentModifier
+                )
+
+                FolderPreviewStyle.SINGLE_ICON -> FolderPreviewSingleIcon(
+                    children = tile.folderChildren,
+                    isSmall = isSmall,
+                    isCompact = isCompact,
+                    isVeryCompact = isVeryCompact,
+                    useChildColors = useChildColors,
+                    accentColorHex = accentColorHex,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    modifier = contentModifier
+                )
+            }
+
+            if (showLabel) {
+                FolderPreviewBottomLabel(
+                    text = displayLabel,
+                    isSmall = isSmall,
+                    isCompact = isCompact
+                )
+            }
         }
     }
 }
@@ -200,6 +240,8 @@ private fun FolderPreviewHeroSplit(
     children: List<TileItem>,
     spacing: Dp,
     isSmall: Boolean,
+    isCompact: Boolean,
+    isVeryCompact: Boolean,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
@@ -226,7 +268,12 @@ private fun FolderPreviewHeroSplit(
                     child = lead,
                     monochrome = monochromeIcons,
                     iconCache = iconCache,
-                    size = if (isSmall) 16.dp else 28.dp,
+                    size = when {
+                        isSmall && isVeryCompact -> 13.dp
+                        isSmall -> 16.dp
+                        isCompact -> 21.dp
+                        else -> 28.dp
+                    },
                     tint = contentTintForCell(lead, useChildColors)
                 )
             }
@@ -250,7 +297,12 @@ private fun FolderPreviewHeroSplit(
                             child = child,
                             monochrome = monochromeIcons,
                             iconCache = iconCache,
-                            size = if (isSmall) 10.dp else 16.dp,
+                            size = when {
+                                isSmall && isVeryCompact -> 8.dp
+                                isSmall -> 10.dp
+                                isCompact -> 12.5.dp
+                                else -> 16.dp
+                            },
                             tint = contentTintForCell(child, useChildColors)
                         )
                     }
@@ -265,6 +317,7 @@ private fun FolderPreviewListStack(
     children: List<TileItem>,
     spacing: Dp,
     isSmall: Boolean,
+    isCompact: Boolean,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
@@ -283,7 +336,7 @@ private fun FolderPreviewListStack(
                     .fillMaxWidth()
                     .weight(1f)
                     .background(resolveFolderPreviewCellColor(child, useChildColors, accentColorHex), RectangleShape)
-                    .padding(horizontal = if (isSmall) 2.dp else 5.dp),
+                    .padding(horizontal = if (isSmall || isCompact) 2.5.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isSmall) Arrangement.Center else Arrangement.Start
             ) {
@@ -292,15 +345,19 @@ private fun FolderPreviewListStack(
                         child = child,
                         monochrome = monochromeIcons,
                         iconCache = iconCache,
-                        size = if (isSmall) 9.dp else 13.dp,
+                        size = when {
+                            isSmall -> 8.dp
+                            isCompact -> 10.dp
+                            else -> 13.dp
+                        },
                         tint = tint
                     )
                     if (!isSmall) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(if (isCompact) 3.dp else 5.dp))
                         Text(
                             text = child.label,
                             color = tint,
-                            fontSize = 9.sp,
+                            fontSize = if (isCompact) 7.5.sp else 9.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -317,6 +374,8 @@ private fun FolderPreviewListStack(
 private fun FolderPreviewSingleIcon(
     children: List<TileItem>,
     isSmall: Boolean,
+    isCompact: Boolean,
+    isVeryCompact: Boolean,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
@@ -341,7 +400,12 @@ private fun FolderPreviewSingleIcon(
                 child = lead,
                 monochrome = monochromeIcons,
                 iconCache = iconCache,
-                size = if (isSmall) 20.dp else 34.dp,
+                size = when {
+                    isSmall && isVeryCompact -> 16.dp
+                    isSmall -> 20.dp
+                    isCompact -> 26.dp
+                    else -> 34.dp
+                },
                 tint = tint,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -350,11 +414,11 @@ private fun FolderPreviewSingleIcon(
             Text(
                 text = children.size.toString(),
                 color = tint.copy(alpha = 0.92f),
-                fontSize = 11.sp,
+                fontSize = if (isCompact) 9.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(horizontal = 5.dp, vertical = 3.dp)
+                    .padding(horizontal = if (isCompact) 3.dp else 5.dp, vertical = 2.dp)
             )
         }
     }
@@ -401,17 +465,21 @@ private fun FolderMiniIcon(
 }
 
 @Composable
-private fun BoxScope.FolderPreviewBottomLabel(text: String, isSmall: Boolean) {
+private fun BoxScope.FolderPreviewBottomLabel(text: String, isSmall: Boolean, isCompact: Boolean = false) {
     Text(
         text = text,
         color = Color.White,
-        fontSize = if (isSmall) 10.sp else 12.sp,
+        fontSize = when {
+            isSmall -> 10.sp
+            isCompact -> 9.5.sp
+            else -> 12.sp
+        },
         fontWeight = FontWeight.Normal,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .align(Alignment.BottomStart)
-            .padding(start = 1.dp, end = 6.dp, bottom = 0.dp)
+            .padding(start = 1.dp, end = 4.dp, bottom = 0.dp)
     )
 }
 

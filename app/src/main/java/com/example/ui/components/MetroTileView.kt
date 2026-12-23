@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.data.icon.TileIconCache
+import com.example.data.weather.WeatherSnapshot
 import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
@@ -125,7 +127,8 @@ fun MetroTileView(
     onCustomize: () -> Unit,
     modifier: Modifier = Modifier,
     contacts: List<ContactPreviewItem> = emptyList(),
-    isDraggingInEdit: Boolean = false
+    isDraggingInEdit: Boolean = false,
+    weatherSnapshot: WeatherSnapshot? = null
 ) {
     val density = LocalDensity.current.density
     var pressTiltX by remember { mutableFloatStateOf(0f) }
@@ -367,9 +370,35 @@ fun MetroTileView(
                     )
                 }
 
+                tile.tileType == TileType.WEATHER -> {
+                    LiveTileFaceSwitcher(
+                        effectiveAnimation = motion.effectiveAnimation,
+                        showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
+                            motion.showFlippedBackFace
+                        } else {
+                            showBackByUpdate
+                        },
+                        front = {
+                            WeatherTileFrontFace(
+                                tile = tile,
+                                payload = livePayload,
+                                snapshot = weatherSnapshot,
+                                settings = settings
+                            )
+                        },
+                        back = {
+                            WeatherForecastBackFace(
+                                tile = tile,
+                                payload = livePayload,
+                                snapshot = weatherSnapshot,
+                                settings = settings
+                            )
+                        }
+                    )
+                }
+
                 livePayload != null && motion.effectiveAnimation != LiveTileAnimationType.STATIC -> {
                     val hasTextBackFace = tile.tileType == TileType.CALENDAR ||
-                        tile.tileType == TileType.WEATHER ||
                         livePayload.title.isNotBlank() ||
                         livePayload.body.isNotBlank()
 
@@ -423,17 +452,26 @@ fun MetroTileView(
                 )
             }
 
-            // Badge count (bottom-right corner, Windows 10 Mobile style)
+            // Badge count (bottom-right corner, Windows 10 Mobile style, scaled for 4-column mode)
             val badgeCount = livePayload?.badgeCount ?: 0
             if (badgeCount > 0 && !isEditMode && !tile.isFolder) {
+                val isExtraTiles = settings.mediumColumns >= 4
                 Text(
                     text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                     color = Color.White,
-                    fontSize = if (tile.size == TileSize.SMALL) 13.sp else 18.sp,
+                    fontSize = when {
+                        tile.size == TileSize.SMALL && isExtraTiles -> 9.5.sp
+                        tile.size == TileSize.SMALL -> 13.sp
+                        isExtraTiles -> 13.sp
+                        else -> 18.sp
+                    },
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 8.dp, bottom = 6.dp)
+                        .padding(
+                            end = if (isExtraTiles) 4.dp else 8.dp,
+                            bottom = if (isExtraTiles) 3.dp else 6.dp
+                        )
                 )
             }
 
@@ -493,11 +531,7 @@ private fun StandardTileFrontFace(
     settings: LauncherSettings,
     iconCache: TileIconCache
 ) {
-    // Weather & Calendar show rich live content directly on the front face
-    if (tile.tileType == TileType.WEATHER && payload != null && tile.size != TileSize.SMALL) {
-        WeatherFrontFace(tile = tile, payload = payload)
-        return
-    }
+    // Calendar & People show rich live content directly on the front face
     if (tile.tileType == TileType.CALENDAR && payload != null) {
         CalendarFrontFace(tile = tile, payload = payload, settings = settings)
         return
@@ -523,14 +557,19 @@ private fun StandardTileFrontFace(
         }
     }
 
-    // Uniform icon size across Medium, Wide, and Large tiles (authentic Windows 10 Mobile consistency)
-    val iconSize = if (tile.size == TileSize.SMALL) {
-        SMALL_TILE_ICON_SIZE_DP
-    } else {
-        STANDARD_TILE_ICON_SIZE_DP
-    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
+        val showLabel = tile.size != TileSize.SMALL || (!settings.hideLabelsOnSmallTiles && !isVeryCompact)
+        // Adaptive icon sizes so icons never collide with labels in 4-column ("Show more tiles") mode
+        val iconSize = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> 20.dp
+            tile.size == TileSize.SMALL -> SMALL_TILE_ICON_SIZE_DP
+            isCompact -> 32.dp
+            else -> STANDARD_TILE_ICON_SIZE_DP
+        }
+
         val loaded = bitmap
         if (loaded != null) {
             Image(
@@ -538,6 +577,7 @@ private fun StandardTileFrontFace(
                 contentDescription = tile.label,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .padding(bottom = if (showLabel && isCompact && tile.size != TileSize.SMALL) 6.dp else 0.dp)
                     .size(iconSize)
             )
         } else {
@@ -547,13 +587,17 @@ private fun StandardTileFrontFace(
                 tint = Color.White,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .padding(bottom = if (showLabel && isCompact && tile.size != TileSize.SMALL) 6.dp else 0.dp)
                     .size(iconSize)
             )
         }
 
-        val showLabel = tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles
         if (showLabel) {
-            TileBottomLabel(text = tile.label, isSmall = tile.size == TileSize.SMALL)
+            TileBottomLabel(
+                text = tile.label,
+                isSmall = tile.size == TileSize.SMALL,
+                isCompact = isCompact
+            )
         }
     }
 }
@@ -564,98 +608,77 @@ private fun LiveTileBackFace(
     payload: LiveTilePayload,
     settings: LauncherSettings
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(if (tile.size == TileSize.SMALL) 6.dp else 10.dp)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize()
     ) {
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val isWideCompact = tile.size == TileSize.WIDE && (maxWidth < 210.dp || maxHeight < 104.dp)
+        val pad = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> 3.dp
+            tile.size == TileSize.SMALL -> 6.dp
+            isCompact || isWideCompact -> 6.dp
+            else -> 10.dp
+        }
+        val showBottomLabel = (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) && !isVeryCompact
+
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
                 Text(
                     text = payload.title.ifBlank { tile.label },
                     color = Color.White,
-                    fontSize = if (tile.size == TileSize.SMALL) 11.sp else 15.sp,
+                    fontSize = when {
+                        tile.size == TileSize.SMALL && isVeryCompact -> 9.sp
+                        tile.size == TileSize.SMALL -> 11.sp
+                        isCompact || isWideCompact -> 11.5.sp
+                        else -> 15.sp
+                    },
+                    lineHeight = when {
+                        tile.size == TileSize.SMALL && isVeryCompact -> 10.5.sp
+                        isCompact || isWideCompact -> 13.5.sp
+                        else -> 18.sp
+                    },
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = if (tile.size == TileSize.SMALL) 1 else 2,
+                    maxLines = if (tile.size == TileSize.SMALL) 2 else if (isCompact) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (payload.body.isNotBlank() && tile.size != TileSize.SMALL) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(if (isCompact || isWideCompact) 2.dp else 3.dp))
                     Text(
                         text = payload.body,
                         color = Color.White.copy(alpha = 0.88f),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = if (tile.size == TileSize.LARGE) 6 else 3,
+                        fontSize = if (isCompact || isWideCompact) 9.5.sp else 12.sp,
+                        lineHeight = if (isCompact || isWideCompact) 12.sp else 16.sp,
+                        maxLines = when {
+                            tile.size == TileSize.LARGE && isCompact -> 4
+                            tile.size == TileSize.LARGE -> 6
+                            isCompact || isWideCompact -> 2
+                            else -> 3
+                        },
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (payload.subtitle.isNotBlank() && tile.size != TileSize.SMALL) {
+                if (payload.subtitle.isNotBlank() && tile.size != TileSize.SMALL && !isCompact) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = payload.subtitle,
                         color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 11.sp,
+                        fontSize = if (isWideCompact) 9.sp else 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            if (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) {
+            if (showBottomLabel) {
                 Text(
                     text = tile.label,
                     color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherFrontFace(tile: TileItem, payload: LiveTilePayload) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.align(Alignment.TopStart),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Cloud,
-                contentDescription = "Weather condition",
-                tint = Color.White,
-                modifier = Modifier.size(if (tile.size == TileSize.MEDIUM) 26.dp else 34.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = payload.title,
-                color = Color.White,
-                fontSize = if (tile.size == TileSize.MEDIUM) 26.sp else 36.sp,
-                fontWeight = FontWeight.Light
-            )
-        }
-        Column(modifier = Modifier.align(Alignment.BottomStart)) {
-            Text(
-                text = payload.body,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (payload.subtitle.isNotBlank()) {
-                Text(
-                    text = payload.subtitle,
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
+                    fontSize = if (isCompact || isWideCompact) 9.sp else 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -866,17 +889,25 @@ fun SelectedTileEditOverlay(
 }
 
 @Composable
-private fun BoxScope.TileBottomLabel(text: String, isSmall: Boolean) {
+private fun BoxScope.TileBottomLabel(text: String, isSmall: Boolean, isCompact: Boolean = false) {
     Text(
         text = text,
         color = Color.White,
-        fontSize = if (isSmall) 10.sp else 12.sp,
+        fontSize = when {
+            isSmall -> 10.sp
+            isCompact -> 10.sp
+            else -> 12.sp
+        },
         fontWeight = FontWeight.Normal,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .align(Alignment.BottomStart)
-            .padding(start = 7.dp, end = 24.dp, bottom = 5.dp)
+            .padding(
+                start = if (isCompact) 5.dp else 7.dp,
+                end = if (isCompact) 14.dp else 24.dp,
+                bottom = if (isCompact) 3.dp else 5.dp
+            )
     )
 }
 

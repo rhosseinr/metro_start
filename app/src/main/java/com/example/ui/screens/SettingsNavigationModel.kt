@@ -138,9 +138,9 @@ enum class SettingsSubcategory(
     WEATHER_TILE(
         category = SettingsCategory.LIVE_TILES,
         title = "Weather",
-        description = "Select forecast city powered by Open-Meteo",
+        description = "Auto-location forecast, city search, and °C / °F units",
         icon = Icons.Outlined.Cloud,
-        searchKeywords = listOf("weather", "city", "open-meteo", "temperature", "tehran", "seattle")
+        searchKeywords = listOf("weather", "city", "location", "gps", "open-meteo", "temperature", "tehran", "seattle", "celsius", "fahrenheit", "آب و هوا", "لوکیشن", "مکان", "شهر")
     ),
     PHOTOS_TILE(
         category = SettingsCategory.LIVE_TILES,

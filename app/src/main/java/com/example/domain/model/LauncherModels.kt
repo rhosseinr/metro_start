@@ -277,6 +277,8 @@ data class LauncherSettings(
     val weatherCity: String = "Seattle",
     val weatherLat: Double = 47.6062,
     val weatherLon: Double = -122.3321,
+    val weatherUseDeviceLocation: Boolean = false,
+    val weatherUseFahrenheit: Boolean = false,
     val photoTileUris: List<String> = emptyList(),
     val photoTileShuffle: Boolean = false,
     val photoTileShowCaption: Boolean = true,

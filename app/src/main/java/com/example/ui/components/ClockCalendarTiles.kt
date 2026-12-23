@@ -197,8 +197,9 @@ fun CalendarFrontFace(
             .fillMaxSize()
             .subtleMetroTileSheen()
     ) {
-        val isCompact = maxWidth < 96.dp
-        val isVeryCompact = maxWidth < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isWideCompact = maxWidth < 210.dp || maxHeight < 104.dp
 
         when (tile.size) {
             TileSize.SMALL -> CalendarSmallFace(
@@ -221,14 +222,14 @@ fun CalendarFrontFace(
                 snap = snap,
                 payload = payload,
                 hasEvent = hasEvent,
-                isCompact = maxWidth < 190.dp
+                isCompact = isWideCompact
             )
 
             TileSize.LARGE -> CalendarLargeFace(
                 snap = snap,
                 payload = payload,
                 hasEvent = hasEvent,
-                isCompact = maxWidth < 190.dp
+                isCompact = isWideCompact
             )
         }
     }
@@ -245,24 +246,25 @@ private fun CalendarSmallFace(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 3.dp, vertical = 2.dp)
+            .padding(horizontal = if (isVeryCompact) 2.dp else 3.dp, vertical = if (isVeryCompact) 1.5.dp else 2.dp)
     ) {
         // Subtle top weekday bar matching a refined Metro date leaf
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = if (isVeryCompact) 2.dp else 4.dp)
+                .padding(top = if (isVeryCompact) 1.5.dp else 4.dp)
                 .fillMaxWidth()
                 .background(Color.White.copy(alpha = 0.14f))
-                .padding(vertical = 1.dp),
+                .padding(vertical = if (isVeryCompact) 0.5.dp else 1.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = snap.weekdayShort.take(3),
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = if (isVeryCompact) 7.5.sp else 9.sp,
+                fontSize = if (isVeryCompact) 6.5.sp else 9.sp,
+                lineHeight = if (isVeryCompact) 8.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.4.sp,
                 maxLines = 1
             )
         }
@@ -277,8 +279,8 @@ private fun CalendarSmallFace(
                 text = snap.dayNumberText,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isVeryCompact) 17.sp else 23.sp,
-                    lineHeight = if (isVeryCompact) 18.sp else 24.sp,
+                    fontSize = if (isVeryCompact) 16.sp else 23.sp,
+                    lineHeight = if (isVeryCompact) 16.sp else 24.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS
                 ),
@@ -287,7 +289,7 @@ private fun CalendarSmallFace(
             if (hasEvent) {
                 Box(
                     modifier = Modifier
-                        .size(4.dp)
+                        .size(if (isVeryCompact) 3.dp else 4.dp)
                         .background(Color.White, CircleShape)
                 )
             }
@@ -316,7 +318,7 @@ private fun CalendarMediumFace(
     isCompact: Boolean,
     label: String
 ) {
-    val pad = if (isCompact) 7.dp else 10.dp
+    val pad = if (isCompact) 6.dp else 10.dp
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -332,9 +334,9 @@ private fun CalendarMediumFace(
             Text(
                 text = if (isCompact) snap.weekdayShort else snap.weekdayFull,
                 color = Color.White.copy(alpha = 0.88f),
-                fontSize = if (isCompact) 9.5.sp else 11.sp,
+                fontSize = if (isCompact) 9.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = if (isCompact) 0.5.sp else 0.2.sp,
+                letterSpacing = if (isCompact) 0.4.sp else 0.2.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -342,14 +344,14 @@ private fun CalendarMediumFace(
             Box(
                 modifier = Modifier
                     .background(Color.White.copy(alpha = 0.16f))
-                    .padding(horizontal = if (isCompact) 4.dp else 5.dp, vertical = 1.5.dp)
+                    .padding(horizontal = if (isCompact) 3.5.dp else 5.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = snap.monthShort,
                     color = Color.White,
-                    fontSize = if (isCompact) 8.sp else 9.sp,
+                    fontSize = if (isCompact) 7.5.sp else 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.4.sp,
                     maxLines = 1
                 )
             }
@@ -364,8 +366,8 @@ private fun CalendarMediumFace(
                 text = snap.dayNumberText,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isCompact) 32.sp else 44.sp,
-                    lineHeight = if (isCompact) 32.sp else 44.sp,
+                    fontSize = if (isCompact) 28.sp else 44.sp,
+                    lineHeight = if (isCompact) 28.sp else 44.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS
                 ),
@@ -425,7 +427,7 @@ private fun CalendarWideFace(
     hasEvent: Boolean,
     isCompact: Boolean
 ) {
-    val pad = if (isCompact) 8.dp else 12.dp
+    val pad = if (isCompact) 6.dp else 12.dp
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -435,7 +437,7 @@ private fun CalendarWideFace(
         // Left date pedestal
         Column(
             modifier = Modifier
-                .width(if (isCompact) 58.dp else 78.dp)
+                .width(if (isCompact) 46.dp else 78.dp)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
@@ -443,17 +445,17 @@ private fun CalendarWideFace(
             Text(
                 text = snap.weekdayShort,
                 color = Color.White.copy(alpha = 0.84f),
-                fontSize = if (isCompact) 9.sp else 10.5.sp,
+                fontSize = if (isCompact) 8.sp else 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.9.sp,
+                letterSpacing = 0.7.sp,
                 maxLines = 1
             )
             Text(
                 text = snap.dayNumberText,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isCompact) 34.sp else 46.sp,
-                    lineHeight = if (isCompact) 34.sp else 46.sp,
+                    fontSize = if (isCompact) 28.sp else 46.sp,
+                    lineHeight = if (isCompact) 28.sp else 46.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS
                 ),
@@ -461,12 +463,12 @@ private fun CalendarWideFace(
             )
             Spacer(Modifier.height(1.dp))
             Text(
-                text = "${snap.monthShort} ${snap.year}",
+                text = if (isCompact) snap.monthShort else "${snap.monthShort} ${snap.year}",
                 color = Color.White.copy(alpha = 0.70f),
                 style = TextStyle(
-                    fontSize = if (isCompact) 8.5.sp else 9.5.sp,
+                    fontSize = if (isCompact) 7.5.sp else 9.5.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = 0.3.sp,
                     fontFeatureSettings = TABULAR_NUMERALS
                 ),
                 maxLines = 1
@@ -476,7 +478,7 @@ private fun CalendarWideFace(
         // Crisp vertical architectural divider
         Box(
             modifier = Modifier
-                .padding(horizontal = if (isCompact) 7.dp else 10.dp, vertical = 4.dp)
+                .padding(horizontal = if (isCompact) 5.dp else 10.dp, vertical = 3.dp)
                 .width(1.dp)
                 .fillMaxHeight()
                 .background(Color.White.copy(alpha = 0.22f))
@@ -547,7 +549,7 @@ private fun CalendarWideFace(
                     )
                 }
 
-                // Minimalist real 7-day strip highlighting today
+                // Minimalist real 7-day strip highlighting today (weight-distributed so it never clips in 4-col mode)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -555,19 +557,20 @@ private fun CalendarWideFace(
                 ) {
                     snap.weekDays.forEach { slot ->
                         Column(
+                            modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
                         ) {
                             Text(
                                 text = slot.initial,
                                 color = Color.White.copy(alpha = if (slot.isToday) 1f else 0.56f),
-                                fontSize = if (isCompact) 7.5.sp else 8.5.sp,
+                                fontSize = if (isCompact) 7.sp else 8.5.sp,
                                 fontWeight = if (slot.isToday) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(if (isCompact) 12.dp else 16.dp)
+                                    .size(if (isCompact) 11.dp else 16.dp)
                                     .then(
                                         if (slot.isToday) {
                                             Modifier.background(Color.White)
@@ -581,7 +584,7 @@ private fun CalendarWideFace(
                                     text = slot.dayNumber.toString(),
                                     color = if (slot.isToday) Color(0xFF141414) else Color.White.copy(alpha = 0.85f),
                                     style = TextStyle(
-                                        fontSize = if (isCompact) 7.5.sp else 9.sp,
+                                        fontSize = if (isCompact) 7.sp else 9.sp,
                                         fontWeight = if (slot.isToday) FontWeight.Bold else FontWeight.Normal,
                                         fontFeatureSettings = TABULAR_NUMERALS
                                     ),
@@ -689,10 +692,12 @@ private fun CalendarLargeFace(
                 }
             }
 
-            // Weeks
+            // Weeks (weight-distributed rows so 6-week months never clip vertically in 4-col mode)
             snap.monthWeeks.forEach { week ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     week.forEach { day ->
@@ -700,13 +705,13 @@ private fun CalendarLargeFace(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(if (isCompact) 14.dp else 18.dp),
+                                .fillMaxHeight(),
                             contentAlignment = Alignment.Center
                         ) {
                             if (day != null) {
                                 Box(
                                     modifier = Modifier
-                                        .size(if (isCompact) 13.dp else 17.dp)
+                                        .size(if (isCompact) 12.5.dp else 17.dp)
                                         .then(
                                             if (isToday) Modifier.background(Color.White) else Modifier
                                         ),
@@ -716,7 +721,8 @@ private fun CalendarLargeFace(
                                         text = day.toString(),
                                         color = if (isToday) Color(0xFF141414) else Color.White.copy(alpha = 0.90f),
                                         style = TextStyle(
-                                            fontSize = if (isCompact) 8.sp else 10.sp,
+                                            fontSize = if (isCompact) 7.5.sp else 10.sp,
+                                            lineHeight = if (isCompact) 8.sp else 11.sp,
                                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                                             fontFeatureSettings = TABULAR_NUMERALS
                                         ),
@@ -816,8 +822,8 @@ fun CalendarAgendaBackFace(
             .fillMaxSize()
             .subtleMetroTileSheen()
     ) {
-        val isCompact = maxWidth < 96.dp
-        val pad = if (isCompact) 7.dp else 12.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val pad = if (isCompact) 6.dp else 12.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -919,8 +925,9 @@ fun ClockLiveTileContent(
             .fillMaxSize()
             .subtleMetroTileSheen()
     ) {
-        val isCompact = maxWidth < 96.dp
-        val isVeryCompact = maxWidth < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isWideCompact = maxWidth < 210.dp || maxHeight < 104.dp
 
         when (tile.size) {
             TileSize.SMALL -> ClockSmallDigitalFace(
@@ -942,14 +949,14 @@ fun ClockLiveTileContent(
                 payload = payload,
                 snap = snap,
                 tzLabel = tzLabel,
-                isCompact = maxWidth < 190.dp
+                isCompact = isWideCompact
             )
 
             TileSize.LARGE -> ClockLargeDualFace(
                 payload = payload,
                 snap = snap,
                 tzLabel = tzLabel,
-                isCompact = maxWidth < 190.dp
+                isCompact = isWideCompact
             )
         }
     }
@@ -1057,8 +1064,8 @@ private fun ClockMediumDigitalFace(
                 text = payload.title,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isCompact) 24.sp else 33.sp,
-                    lineHeight = if (isCompact) 25.sp else 34.sp,
+                    fontSize = if (isCompact) 21.sp else 33.sp,
+                    lineHeight = if (isCompact) 22.sp else 34.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS,
                     letterSpacing = (-0.8).sp
@@ -1109,7 +1116,7 @@ private fun ClockWideHybridFace(
     tzLabel: String,
     isCompact: Boolean
 ) {
-    val pad = if (isCompact) 8.dp else 12.dp
+    val pad = if (isCompact) 7.dp else 12.dp
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -1125,9 +1132,9 @@ private fun ClockWideHybridFace(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = snap.weekdayFull,
+                text = if (isCompact) snap.weekdayShort else snap.weekdayFull,
                 color = Color.White.copy(alpha = 0.84f),
-                fontSize = if (isCompact) 10.sp else 12.sp,
+                fontSize = if (isCompact) 9.sp else 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1137,54 +1144,57 @@ private fun ClockWideHybridFace(
                 text = payload.title,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isCompact) 30.sp else 44.sp,
-                    lineHeight = if (isCompact) 30.sp else 44.sp,
+                    fontSize = if (isCompact) 23.sp else 44.sp,
+                    lineHeight = if (isCompact) 24.sp else 44.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS,
-                    letterSpacing = (-1.2).sp
+                    letterSpacing = if (isCompact) (-0.8).sp else (-1.2).sp
                 ),
                 maxLines = 1
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
             ) {
                 Text(
                     text = payload.subtitle.ifBlank { "${snap.monthShort} ${snap.dayNumberText}" },
                     color = Color.White.copy(alpha = 0.86f),
                     style = TextStyle(
-                        fontSize = if (isCompact) 9.5.sp else 11.5.sp,
+                        fontSize = if (isCompact) 8.5.sp else 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = TABULAR_NUMERALS
                     ),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Box(
-                    modifier = Modifier
-                        .size(3.dp)
-                        .background(Color.White.copy(alpha = 0.45f), CircleShape)
-                )
-                Text(
-                    text = tzLabel,
-                    color = Color.White.copy(alpha = 0.65f),
-                    style = TextStyle(
-                        fontSize = if (isCompact) 8.5.sp else 10.sp,
-                        fontFeatureSettings = TABULAR_NUMERALS
-                    ),
-                    maxLines = 1
-                )
+                if (!isCompact) {
+                    Box(
+                        modifier = Modifier
+                            .size(3.dp)
+                            .background(Color.White.copy(alpha = 0.45f), CircleShape)
+                    )
+                    Text(
+                        text = tzLabel,
+                        color = Color.White.copy(alpha = 0.65f),
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontFeatureSettings = TABULAR_NUMERALS
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.width(if (isCompact) 6.dp else 10.dp))
+        Spacer(Modifier.width(if (isCompact) 5.dp else 10.dp))
 
         // Right: Precision live analog companion dial
         PrecisionAnalogDial(
             timestampMillis = payload.timestampMillis,
             showMinuteTicks = true,
             modifier = Modifier
-                .fillMaxHeight()
+                .fillMaxHeight(if (isCompact) 0.90f else 1f)
                 .padding(vertical = 2.dp)
                 .aspectRatio(1f)
         )
@@ -1258,8 +1268,8 @@ private fun ClockLargeDualFace(
                 text = payload.title,
                 color = Color.White,
                 style = TextStyle(
-                    fontSize = if (isCompact) 22.sp else 32.sp,
-                    lineHeight = if (isCompact) 22.sp else 32.sp,
+                    fontSize = if (isCompact) 19.sp else 32.sp,
+                    lineHeight = if (isCompact) 20.sp else 32.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = TABULAR_NUMERALS,
                     letterSpacing = (-0.8).sp
@@ -1269,13 +1279,13 @@ private fun ClockLargeDualFace(
             Box(
                 modifier = Modifier
                     .background(Color.White.copy(alpha = 0.14f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = if (isCompact) 4.dp else 6.dp, vertical = 1.5.dp)
             ) {
                 Text(
                     text = tzLabel,
                     color = Color.White.copy(alpha = 0.88f),
                     style = TextStyle(
-                        fontSize = if (isCompact) 8.5.sp else 10.sp,
+                        fontSize = if (isCompact) 7.5.sp else 10.sp,
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = TABULAR_NUMERALS
                     ),
@@ -1304,8 +1314,9 @@ fun ClockAnalogBackFace(
             .fillMaxSize()
             .subtleMetroTileSheen()
     ) {
-        val isCompact = maxWidth < 96.dp
-        val pad = if (tile.size == TileSize.SMALL) 5.dp else if (isCompact) 7.dp else 10.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val isWideCompact = maxWidth < 210.dp || maxHeight < 104.dp
+        val pad = if (tile.size == TileSize.SMALL) 4.dp else if (isCompact || isWideCompact) 6.dp else 10.dp
 
         when (tile.size) {
             TileSize.SMALL -> {
@@ -1338,16 +1349,16 @@ fun ClockAnalogBackFace(
                         showMinuteTicks = true,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(bottom = 4.dp)
+                            .padding(bottom = if (isCompact) 2.dp else 4.dp)
                             .aspectRatio(1f)
                     )
                     Text(
-                        text = "${snap.weekdayShort} · ${snap.monthShort} ${snap.dayNumberText}",
+                        text = if (isCompact) "${snap.weekdayShort} ${snap.dayNumberText}" else "${snap.weekdayShort} · ${snap.monthShort} ${snap.dayNumberText}",
                         color = Color.White.copy(alpha = 0.88f),
                         style = TextStyle(
-                            fontSize = if (isCompact) 8.5.sp else 10.sp,
+                            fontSize = if (isCompact) 8.sp else 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = 0.3.sp,
                             fontFeatureSettings = TABULAR_NUMERALS
                         ),
                         textAlign = TextAlign.Center,
@@ -1368,11 +1379,11 @@ fun ClockAnalogBackFace(
                         timestampMillis = payload.timestampMillis,
                         showMinuteTicks = true,
                         modifier = Modifier
-                            .fillMaxHeight()
+                            .fillMaxHeight(if (isWideCompact) 0.90f else 1f)
                             .padding(vertical = 2.dp)
                             .aspectRatio(1f)
                     )
-                    Spacer(Modifier.width(if (isCompact) 8.dp else 12.dp))
+                    Spacer(Modifier.width(if (isWideCompact) 6.dp else 12.dp))
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1384,8 +1395,8 @@ fun ClockAnalogBackFace(
                             text = payload.title,
                             color = Color.White,
                             style = TextStyle(
-                                fontSize = if (isCompact) 26.sp else 36.sp,
-                                lineHeight = if (isCompact) 27.sp else 37.sp,
+                                fontSize = if (isWideCompact) 21.sp else 36.sp,
+                                lineHeight = if (isWideCompact) 22.sp else 37.sp,
                                 fontWeight = FontWeight.Light,
                                 fontFeatureSettings = TABULAR_NUMERALS
                             ),
@@ -1395,7 +1406,7 @@ fun ClockAnalogBackFace(
                         Text(
                             text = snap.fullDateShort,
                             color = Color.White.copy(alpha = 0.86f),
-                            fontSize = if (isCompact) 10.sp else 12.sp,
+                            fontSize = if (isWideCompact) 9.sp else 12.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1404,7 +1415,7 @@ fun ClockAnalogBackFace(
                             text = tzLabel,
                             color = Color.White.copy(alpha = 0.65f),
                             style = TextStyle(
-                                fontSize = if (isCompact) 8.5.sp else 10.sp,
+                                fontSize = if (isWideCompact) 7.5.sp else 10.sp,
                                 fontFeatureSettings = TABULAR_NUMERALS
                             ),
                             maxLines = 1
@@ -1418,7 +1429,7 @@ fun ClockAnalogBackFace(
                     payload = payload,
                     snap = snap,
                     tzLabel = tzLabel,
-                    isCompact = maxWidth < 190.dp
+                    isCompact = isWideCompact
                 )
             }
         }

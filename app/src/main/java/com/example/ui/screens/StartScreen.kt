@@ -88,6 +88,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.icon.TileIconCache
+import com.example.data.weather.WeatherSnapshot
 import com.example.domain.engine.TilePackingEngine
 import com.example.domain.model.BackgroundDisplayMode
 import com.example.domain.model.ContactPreviewItem
@@ -108,6 +109,7 @@ import com.example.ui.components.rememberBlurredSystemWallpaperBitmap
 import com.example.ui.components.rememberBlurredUriBitmap
 import com.example.ui.components.rememberIsCrossWindowBlurEnabled
 import com.example.ui.components.rememberWindowsStatusBarHeight
+import com.example.ui.components.resolvePeopleVisibleSlotCount
 import com.example.widget.MetroWidgetHost
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -170,7 +172,8 @@ fun StartScreen(
     onVisibleTilesChanged: (Set<String>) -> Unit,
     modifier: Modifier = Modifier,
     contacts: List<ContactPreviewItem> = emptyList(),
-    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> }
+    onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> },
+    weatherSnapshot: WeatherSnapshot? = null
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -440,12 +443,7 @@ fun StartScreen(
                     val canCycle = when (tile.tileType) {
                         TileType.PHOTOS -> settings.photoTileUris.size != 1
                         TileType.CONTACT -> {
-                            val slots = when (tile.size) {
-                                TileSize.SMALL -> 4
-                                TileSize.MEDIUM -> 9
-                                TileSize.WIDE -> 7
-                                TileSize.LARGE -> 7
-                            }
+                            val slots = resolvePeopleVisibleSlotCount(tile.size, contacts.size)
                             contacts.size > slots
                         }
                         else -> false
@@ -601,6 +599,7 @@ fun StartScreen(
                                 onRequestResize = cycleTileSize,
                                 onCustomize = { onCustomizeTile(tile.id) },
                                 contacts = contacts,
+                                weatherSnapshot = weatherSnapshot,
                                 modifier = Modifier
                                     .offset { finalOffset }
                                     .size(width = animatedWidthDp, height = animatedHeightDp)

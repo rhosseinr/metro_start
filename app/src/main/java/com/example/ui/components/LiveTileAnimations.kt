@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -383,7 +384,11 @@ fun PhotosCarouselLiveFace(
         label = "photosKenBurns"
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val showLabel = tile.size != TileSize.SMALL || (!settings.hideLabelsOnSmallTiles && !isVeryCompact)
+
         AnimatedContent(
             targetState = slideIndex,
             transitionSpec = {
@@ -430,18 +435,20 @@ fun PhotosCarouselLiveFace(
             }
         }
 
-        // Bottom readability scrim
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+        // Bottom readability scrim scaled to tile height
+        if (showLabel) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isCompact) 26.dp else 44.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                        )
                     )
-                )
-        )
+            )
+        }
 
         // Subtle animated top caption peek on alternating phases (respects user toggle)
         if (showCaptionPeek && settings.photoTileShowCaption && tile.size != TileSize.SMALL) {
@@ -455,29 +462,37 @@ fun PhotosCarouselLiveFace(
                     .fillMaxWidth()
                     .align(Alignment.TopStart)
                     .background(Color.Black.copy(alpha = 0.50f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = if (isCompact) 5.dp else 8.dp, vertical = if (isCompact) 3.dp else 5.dp)
             ) {
                 Text(
                     text = caption,
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = if (isCompact) 9.sp else 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        if (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) {
+        if (showLabel) {
             Text(
                 text = tile.label,
                 color = Color.White,
-                fontSize = if (tile.size == TileSize.SMALL) 10.sp else 12.sp,
+                fontSize = when {
+                    tile.size == TileSize.SMALL -> 9.5.sp
+                    isCompact -> 10.sp
+                    else -> 12.sp
+                },
                 fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 7.dp, end = 24.dp, bottom = 5.dp)
+                    .padding(
+                        start = if (isCompact) 5.dp else 7.dp,
+                        end = if (isCompact) 14.dp else 24.dp,
+                        bottom = if (isCompact) 3.dp else 5.dp
+                    )
             )
         }
     }

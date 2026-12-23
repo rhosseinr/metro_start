@@ -14,6 +14,9 @@ import com.example.data.repository.InstalledAppsRepository
 import com.example.data.repository.LiveTileRepository
 import com.example.data.repository.PhotoTileRepository
 import com.example.data.repository.StartLayoutRepository
+import com.example.data.repository.WeatherLocationNotice
+import com.example.data.weather.CitySearchResult
+import com.example.data.weather.WeatherSnapshot
 import com.example.ui.screens.SettingsSubcategory
 import com.example.domain.engine.AppListGroupingEngine
 import com.example.domain.engine.FuzzyAppSearchEngine
@@ -81,7 +84,13 @@ data class LauncherUiState(
     val hasContactsPermission: Boolean = false,
     val isGooglePhotosInstalled: Boolean = false,
     val isImportingPhotos: Boolean = false,
-    val initialSettingsSubcategory: SettingsSubcategory? = null
+    val initialSettingsSubcategory: SettingsSubcategory? = null,
+    val weatherSnapshot: WeatherSnapshot? = null,
+    val hasLocationPermission: Boolean = false,
+    val isLocationServiceEnabled: Boolean = false,
+    val isRefreshingWeather: Boolean = false,
+    val citySearchResults: List<CitySearchResult> = emptyList(),
+    val isSearchingCities: Boolean = false
 )
 
 private data class LocalInteractionState(
@@ -98,7 +107,12 @@ private data class LocalInteractionState(
     val quickActionRefreshTick: Int = 0,
     val isImportingPhotos: Boolean = false,
     val isGooglePhotosInstalled: Boolean = false,
-    val initialSettingsSubcategory: SettingsSubcategory? = null
+    val initialSettingsSubcategory: SettingsSubcategory? = null,
+    val hasLocationPermission: Boolean = false,
+    val isLocationServiceEnabled: Boolean = false,
+    val isRefreshingWeather: Boolean = false,
+    val citySearchResults: List<CitySearchResult> = emptyList(),
+    val isSearchingCities: Boolean = false
 )
 
 @HiltViewModel
@@ -141,8 +155,9 @@ class LauncherViewModel @Inject constructor(
     val uiState: StateFlow<LauncherUiState> = combine(
         coreDataFlow,
         notifFlow,
+        liveTileRepository.weatherSnapshotFlow,
         localState
-    ) { core, notif, local ->
+    ) { core, notif, weatherSnapshot, local ->
         val grouped = AppListGroupingEngine.groupApps(core.apps)
         val filtered = if (local.searchQuery.isBlank()) {
             core.apps
@@ -193,7 +208,13 @@ class LauncherViewModel @Inject constructor(
             hasContactsPermission = notif.hasContactsPermission,
             isGooglePhotosInstalled = local.isGooglePhotosInstalled,
             isImportingPhotos = local.isImportingPhotos,
-            initialSettingsSubcategory = local.initialSettingsSubcategory
+            initialSettingsSubcategory = local.initialSettingsSubcategory,
+            weatherSnapshot = weatherSnapshot,
+            hasLocationPermission = local.hasLocationPermission,
+            isLocationServiceEnabled = local.isLocationServiceEnabled,
+            isRefreshingWeather = local.isRefreshingWeather,
+            citySearchResults = local.citySearchResults,
+            isSearchingCities = local.isSearchingCities
         )
     }.stateIn(
         scope = viewModelScope,
@@ -248,7 +269,9 @@ class LauncherViewModel @Inject constructor(
                 isLaunchingApp = false,
                 turnstileReturnToken = it.turnstileReturnToken + 1,
                 quickActionRefreshTick = it.quickActionRefreshTick + 1,
-                isGooglePhotosInstalled = photoTileRepository.isGooglePhotosInstalled()
+                isGooglePhotosInstalled = photoTileRepository.isGooglePhotosInstalled(),
+                hasLocationPermission = liveTileRepository.hasLocationPermission(),
+                isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled()
             )
         }
     }
@@ -277,6 +300,102 @@ class LauncherViewModel @Inject constructor(
                 quickActionRefreshTick = it.quickActionRefreshTick + 1
             )
         }
+    }
+
+    fun openWeatherTileSettings() {
+        localState.update {
+            it.copy(
+                activeOverlay = ActiveOverlay.SETTINGS,
+                initialSettingsSubcategory = SettingsSubcategory.WEATHER_TILE,
+                hasLocationPermission = liveTileRepository.hasLocationPermission(),
+                isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled(),
+                quickActionRefreshTick = it.quickActionRefreshTick + 1
+            )
+        }
+    }
+
+    fun onLocationPermissionUpdated(granted: Boolean) {
+        localState.update {
+            it.copy(
+                hasLocationPermission = granted || liveTileRepository.hasLocationPermission(),
+                isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled()
+            )
+        }
+        if (granted) {
+            setWeatherUseDeviceLocation(true)
+        } else {
+            showBanner(application.getString(R.string.weather_banner_perm_denied))
+        }
+    }
+
+    fun setWeatherUseDeviceLocation(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(weatherUseDeviceLocation = enabled) }
+            localState.update {
+                it.copy(
+                    hasLocationPermission = liveTileRepository.hasLocationPermission(),
+                    isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled()
+                )
+            }
+            if (enabled) {
+                refreshWeatherNow(forceDeviceLocation = true)
+            }
+        }
+    }
+
+    fun refreshWeatherNow(forceDeviceLocation: Boolean = false) {
+        if (localState.value.isRefreshingWeather) return
+        viewModelScope.launch {
+            localState.update {
+                it.copy(
+                    isRefreshingWeather = true,
+                    hasLocationPermission = liveTileRepository.hasLocationPermission(),
+                    isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled()
+                )
+            }
+            showBanner(application.getString(R.string.weather_refreshing))
+            val outcome = liveTileRepository.refreshWeatherNow(forceDeviceLocation = forceDeviceLocation)
+            localState.update {
+                it.copy(
+                    isRefreshingWeather = false,
+                    hasLocationPermission = liveTileRepository.hasLocationPermission(),
+                    isLocationServiceEnabled = liveTileRepository.isLocationServiceEnabled()
+                )
+            }
+            when {
+                outcome.networkFailed -> showBanner(application.getString(R.string.weather_banner_offline))
+                outcome.locationNotice == WeatherLocationNotice.LOCATION_UPDATED && outcome.snapshot != null ->
+                    showBanner(application.getString(R.string.weather_banner_location_updated, outcome.snapshot.city))
+                outcome.locationNotice == WeatherLocationNotice.PERMISSION_DENIED ->
+                    showBanner(application.getString(R.string.weather_banner_perm_denied))
+                outcome.locationNotice == WeatherLocationNotice.LOCATION_DISABLED ->
+                    showBanner(application.getString(R.string.weather_banner_loc_disabled))
+                outcome.locationNotice == WeatherLocationNotice.LOCATION_UNAVAILABLE ->
+                    showBanner(application.getString(R.string.weather_banner_loc_unavailable))
+                else -> showBanner(application.getString(R.string.weather_banner_updated))
+            }
+        }
+    }
+
+    fun searchWeatherCities(query: String) {
+        if (query.trim().length < 2) {
+            localState.update { it.copy(citySearchResults = emptyList(), isSearchingCities = false) }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isSearchingCities = true) }
+            val result = liveTileRepository.searchWeatherCities(query)
+            localState.update {
+                it.copy(
+                    isSearchingCities = false,
+                    citySearchResults = result.getOrDefault(emptyList())
+                )
+            }
+        }
+    }
+
+    fun clearWeatherCitySearch() {
+        localState.update { it.copy(citySearchResults = emptyList(), isSearchingCities = false) }
     }
 
     fun importLivePhotos(uris: List<Uri>) {
@@ -420,15 +539,7 @@ class LauncherViewModel @Inject constructor(
                 tile.uri?.let { installedAppsRepository.openWebsite(it) }
             }
             TileType.WEATHER -> {
-                viewModelScope.launch {
-                    showBanner("Refreshing Open-Meteo weather…")
-                    val res = liveTileRepository.refreshWeatherNow()
-                    if (res.isFailure) {
-                        showBanner("Weather offline — using cached forecast")
-                    } else {
-                        showBanner("Weather updated")
-                    }
-                }
+                refreshWeatherNow(forceDeviceLocation = false)
             }
             TileType.PHOTOS -> {
                 if (photoTileRepository.isGooglePhotosInstalled()) {
@@ -679,8 +790,15 @@ class LauncherViewModel @Inject constructor(
 
     fun updateWeatherLocation(city: String, lat: Double, lon: Double) {
         viewModelScope.launch {
-            settingsStore.update { it.copy(weatherCity = city, weatherLat = lat, weatherLon = lon) }
-            liveTileRepository.refreshWeatherNow()
+            settingsStore.update {
+                it.copy(
+                    weatherCity = city,
+                    weatherLat = lat,
+                    weatherLon = lon,
+                    weatherUseDeviceLocation = false
+                )
+            }
+            liveTileRepository.refreshWeatherNow(forceDeviceLocation = false)
             showBanner("Weather set to $city")
         }
     }
