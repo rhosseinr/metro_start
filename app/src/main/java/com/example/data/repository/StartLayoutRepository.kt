@@ -219,6 +219,33 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(TilePackingEngine.pack(filtered, settings.unitColumns))
     }
 
+    suspend fun unpinApp(app: AppEntry) {
+        val current = startItemsFlow.first()
+        val settings = settingsStore.settingsFlow.first()
+        fun matchesApp(tile: TileItem): Boolean {
+            if (tile.isFolder || tile.tileType == TileType.WEBSITE || tile.tileType == TileType.WIDGET) {
+                return false
+            }
+            return tile.packageName == app.packageName &&
+                (tile.className.isBlank() || tile.className == app.className)
+        }
+        val filtered = current.mapNotNull { item ->
+            if (matchesApp(item)) {
+                null
+            } else if (item.isFolder && item.folderChildren.any(::matchesApp)) {
+                val remaining = item.folderChildren.filterNot(::matchesApp)
+                when (remaining.size) {
+                    0 -> null
+                    1 -> remaining.first().copy(folderId = null, sortOrder = item.sortOrder)
+                    else -> item.copy(folderChildren = remaining.mapIndexed { idx, c -> c.copy(sortOrder = idx) })
+                }
+            } else {
+                item
+            }
+        }
+        persistPackedLayout(TilePackingEngine.pack(filtered, settings.unitColumns))
+    }
+
     suspend fun resizeTile(tileId: String, newSize: TileSize) {
         val current = startItemsFlow.first()
         val settings = settingsStore.settingsFlow.first()

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.icon.IconRenderConfig
 import com.example.data.icon.TileIconCache
 import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.TileItem
@@ -75,6 +76,7 @@ fun TileCustomizationDialog(
     onDismiss: () -> Unit,
     iconCache: TileIconCache? = null,
     monochromeIcons: Boolean = true,
+    iconRenderConfig: IconRenderConfig? = null,
     hideLabelsOnSmallTiles: Boolean = false,
     onManageGooglePhotos: (() -> Unit)? = null,
     onManageWeather: (() -> Unit)? = null
@@ -206,6 +208,7 @@ fun TileCustomizationDialog(
                             hideLabelsOnSmallTiles = hideLabelsOnSmallTiles,
                             accentColorHex = accentColorHex,
                             iconCache = iconCache,
+                            iconRenderConfig = iconRenderConfig,
                             previewStyleOverride = previewStyle,
                             useChildColorsOverride = useChildColors,
                             labelOverride = label.ifBlank { tile.label }

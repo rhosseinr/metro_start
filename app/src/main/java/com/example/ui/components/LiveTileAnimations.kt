@@ -183,8 +183,21 @@ fun rememberLiveTileMotionState(
         }
     }
 
-    // Tracks whether a real update arrived so we animate ONCE per update (never idly!)
+    // Tracks whether this tile has real text/content eligible to flip periodically
+    val hasActiveTextContent = payload != null && (
+        payload.title.isNotBlank() ||
+            payload.body.isNotBlank()
+        )
+    val shouldCycleWithPhase = canAnimate &&
+        hasRichBackFace &&
+        (hasActiveTextContent ||
+            tile.tileType == TileType.CLOCK ||
+            tile.tileType == TileType.CALENDAR ||
+            tile.tileType == TileType.WEATHER ||
+            tile.tileType == TileType.PHOTOS)
+
     var lastSignature by remember(tile.id) { mutableStateOf<String?>(null) }
+    var lastSeenPhase by remember(tile.id) { mutableIntStateOf(tilePhase) }
     var updateCount by remember(tile.id) { mutableIntStateOf(0) }
     var showUpdatedFace by remember(tile.id) { mutableStateOf(false) }
 
@@ -192,19 +205,37 @@ fun rememberLiveTileMotionState(
         val previous = lastSignature
         if (previous == null) {
             lastSignature = payloadSignature
+            lastSeenPhase = tilePhase
             showUpdatedFace = false
             return@LaunchedEffect
         }
         if (previous != payloadSignature) {
             lastSignature = payloadSignature
+            lastSeenPhase = tilePhase
             if (canAnimate && payloadSignature.isNotEmpty()) {
                 updateCount++
                 if (hasRichBackFace) {
-                    showUpdatedFace = !showUpdatedFace
+                    // Always flip straight to the back face when new text/notification arrives
+                    showUpdatedFace = true
                 }
             } else if (payloadSignature.isEmpty()) {
                 showUpdatedFace = false
             }
+        }
+    }
+
+    // Periodically alternate between front (icon + count) and back (notification text) on scheduler ticks
+    LaunchedEffect(tilePhase, shouldCycleWithPhase) {
+        if (!shouldCycleWithPhase) {
+            lastSeenPhase = tilePhase
+            if (!hasRichBackFace) {
+                showUpdatedFace = false
+            }
+            return@LaunchedEffect
+        }
+        if (tilePhase != lastSeenPhase) {
+            lastSeenPhase = tilePhase
+            showUpdatedFace = !showUpdatedFace
         }
     }
 

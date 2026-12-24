@@ -5,13 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
-import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.util.LruCache
+import androidx.compose.runtime.Immutable
+import com.example.domain.model.IconPackInfo
+import com.example.domain.model.LauncherSettings
+import com.example.domain.model.MonochromeIconStyle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,27 +20,70 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Immutable rendering configuration for app icons across Start tiles, folders, and All apps.
+ */
+@Immutable
+data class IconRenderConfig(
+    val monochrome: Boolean = true,
+    val iconPackPackage: String? = null,
+    val monochromeStyle: MonochromeIconStyle = MonochromeIconStyle.CRISP_GLYPH,
+    val monochromeContrast: Float = 1.0f,
+    val monochromeApplyToIconPack: Boolean = true
+) {
+    companion object {
+        fun fromSettings(settings: LauncherSettings): IconRenderConfig = IconRenderConfig(
+            monochrome = settings.monochromeIcons,
+            iconPackPackage = settings.iconPackPackage,
+            monochromeStyle = settings.monochromeIconStyle,
+            monochromeContrast = settings.monochromeContrast,
+            monochromeApplyToIconPack = settings.monochromeApplyToIconPack
+        )
+    }
+}
+
+/**
  * Memory-bounded LruCache + disk thumbnail cache for pre-rendered launcher icons.
  *
- * Supports two rendering modes:
- * 1. Windows 10 Mobile Monochrome White Glyph:
- *    - Uses Android 13+ (API 33+) [AdaptiveIconDrawable.getMonochrome] when available.
- *    - Falls back to foreground-layer alpha silhouette extraction tinted pure white.
- * 2. Standard full-color icon rendered at exact tile thumbnail dimensions (96px) to minimize RSS.
+ * Supports:
+ * - Third-party installed Android icon packs via [IconPackRepository] (`appfilter.xml`, dynamic
+ *   calendar icons, and unthemed iconback/iconmask/iconupon compositing)
+ * - Upgraded monochrome white glyph rendering via [MonochromeGlyphRenderer] (border-aware
+ *   background removal, Crisp Glyph / Outline / Shaded modes, adjustable contrast, API 33+ native
+ *   adaptive monochrome support, and optical bounds normalization)
+ * - Full-color rendering at crisp 144px tile thumbnail dimensions
  */
 @Singleton
 class TileIconCache @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val iconPackRepository: IconPackRepository
 ) {
-    private val cacheDir = File(context.cacheDir, "metro_icon_thumbs_v1").apply { mkdirs() }
+    private val cacheDir = File(context.cacheDir, "metro_icon_thumbs_v3").apply { mkdirs() }
 
-    // Bound memory cache to 12 MB max to stay well under 120 MB RSS target
-    private val memoryCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    // Bound memory cache to 16 MB max while storing crisp 144px icons
+    private val memoryCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    fun getCachedSync(packageName: String, className: String, monochrome: Boolean): Bitmap? {
-        val key = cacheKey(packageName, className, monochrome)
+    suspend fun discoverIconPacks(): List<IconPackInfo> = iconPackRepository.discoverIconPacks()
+
+    suspend fun getPackIconBitmap(packPackage: String, sizePx: Int = 96): Bitmap? {
+        val key = "pack_badge|$packPackage|$sizePx"
+        memoryCache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val drawable = iconPackRepository.loadPackAppIcon(packPackage) ?: return@withContext null
+            val bmp = renderColorThumbnail(drawable, sizePx)
+            memoryCache.put(key, bmp)
+            bmp
+        }
+    }
+
+    fun isPackInstalled(packPackage: String): Boolean = iconPackRepository.isPackInstalled(packPackage)
+
+    fun getCachedSync(packageName: String, className: String, monochrome: Boolean): Bitmap? =
+        getCachedSync(packageName, className, IconRenderConfig(monochrome = monochrome))
+
+    fun getCachedSync(packageName: String, className: String, config: IconRenderConfig): Bitmap? {
+        val key = cacheKey(packageName, className, config)
         return memoryCache.get(key)
     }
 
@@ -49,14 +91,25 @@ class TileIconCache @Inject constructor(
         packageName: String,
         className: String,
         monochrome: Boolean,
-        targetSizePx: Int = 96
+        targetSizePx: Int = 144
+    ): Bitmap? = getOrLoadIcon(
+        packageName = packageName,
+        className = className,
+        config = IconRenderConfig(monochrome = monochrome),
+        targetSizePx = targetSizePx
+    )
+
+    suspend fun getOrLoadIcon(
+        packageName: String,
+        className: String,
+        config: IconRenderConfig,
+        targetSizePx: Int = 144
     ): Bitmap? {
-        val key = cacheKey(packageName, className, monochrome)
+        val key = cacheKey(packageName, className, config)
         memoryCache.get(key)?.let { return it }
 
         return withContext(Dispatchers.IO) {
-            // Check disk thumbnail cache first
-            val diskFile = File(cacheDir, "${key.hashCode()}_${if (monochrome) "m" else "c"}.png")
+            val diskFile = File(cacheDir, "${key.hashCode().toUInt().toString(16)}_$targetSizePx.png")
             if (diskFile.exists()) {
                 val decoded = BitmapFactory.decodeFile(diskFile.absolutePath)
                 if (decoded != null) {
@@ -65,12 +118,36 @@ class TileIconCache @Inject constructor(
                 }
             }
 
-            // Load from PackageManager & pre-render at thumbnail size
-            val drawable = loadActivityDrawable(packageName, className) ?: return@withContext null
-            val rendered = if (monochrome) {
-                renderMonochromeWhiteGlyph(drawable, targetSizePx)
+            val systemDrawable = loadActivityDrawable(packageName, className)
+            val packPkg = config.iconPackPackage?.takeIf { it.isNotBlank() }
+            val packDrawable = if (packPkg != null) {
+                iconPackRepository.loadIconDrawable(
+                    packPackage = packPkg,
+                    packageName = packageName,
+                    className = className,
+                    fallbackDrawable = systemDrawable,
+                    targetSizePx = targetSizePx
+                )
             } else {
-                renderColorThumbnail(drawable, targetSizePx)
+                null
+            }
+
+            val usedPackDrawable = packDrawable != null
+            val sourceDrawable = packDrawable ?: systemDrawable ?: return@withContext null
+
+            val shouldRenderMonochrome = config.monochrome &&
+                (!usedPackDrawable || config.monochromeApplyToIconPack)
+
+            val rendered = if (shouldRenderMonochrome) {
+                MonochromeGlyphRenderer.render(
+                    drawable = sourceDrawable,
+                    sizePx = targetSizePx,
+                    style = config.monochromeStyle,
+                    contrast = config.monochromeContrast,
+                    preferNativeMonochrome = !usedPackDrawable
+                )
+            } else {
+                renderColorThumbnail(sourceDrawable, targetSizePx)
             }
 
             memoryCache.put(key, rendered)
@@ -85,6 +162,7 @@ class TileIconCache @Inject constructor(
 
     fun evictPackage(packageName: String) {
         memoryCache.evictAll()
+        iconPackRepository.clearCache()
         runCatching {
             cacheDir.listFiles()?.forEach { file ->
                 if (file.name.contains(packageName.hashCode().toString())) {
@@ -96,6 +174,7 @@ class TileIconCache @Inject constructor(
 
     fun clearAll() {
         memoryCache.evictAll()
+        iconPackRepository.clearCache()
         runCatching { cacheDir.listFiles()?.forEach { it.delete() } }
     }
 
@@ -120,67 +199,9 @@ class TileIconCache @Inject constructor(
         return bmp
     }
 
-    private fun renderMonochromeWhiteGlyph(drawable: Drawable, sizePx: Int): Bitmap {
-        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-
-        // 1. Prefer Android 13+ AdaptiveIconDrawable monochrome layer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
-            val mono = drawable.monochrome
-            if (mono != null) {
-                val inset = (sizePx * 0.10f).toInt()
-                val copy = mono.constantState?.newDrawable()?.mutate() ?: mono.mutate()
-                copy.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
-                copy.setBounds(-inset, -inset, sizePx + inset, sizePx + inset)
-                copy.draw(canvas)
-                return out
-            }
-        }
-
-        // 2. Fallback: extract AdaptiveIcon foreground (or full icon) alpha silhouette as crisp white glyph
-        val sourceDrawable = if (drawable is AdaptiveIconDrawable && drawable.foreground != null) {
-            drawable.foreground
-        } else {
-            drawable
-        }
-
-        val temp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val tempCanvas = Canvas(temp)
-        val pad = if (drawable is AdaptiveIconDrawable) -(sizePx * 0.14f).toInt() else (sizePx * 0.08f).toInt()
-        sourceDrawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
-        sourceDrawable.draw(tempCanvas)
-
-        // Convert high-alpha pixels or luminance-contrasted pixels into a crisp white Windows silhouette
-        val pixels = IntArray(sizePx * sizePx)
-        temp.getPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
-
-        var opaqueCount = 0
-        for (p in pixels) {
-            if (Color.alpha(p) > 220) opaqueCount++
-        }
-        val fillRatio = opaqueCount.toFloat() / pixels.size.toFloat()
-
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val a = Color.alpha(p)
-            if (a < 32) {
-                pixels[i] = Color.TRANSPARENT
-            } else if (fillRatio > 0.72f) {
-                // Solid square legacy icon: preserve bright foreground detail via luminance threshold
-                val lum = (0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p))
-                val outAlpha = if (lum > 145f) 255 else 90
-                pixels[i] = Color.argb(outAlpha, 255, 255, 255)
-            } else {
-                // Clean alpha-masked silhouette tinted pure white
-                pixels[i] = Color.argb(a, 255, 255, 255)
-            }
-        }
-
-        out.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
-        temp.recycle()
-        return out
+    private fun cacheKey(packageName: String, className: String, config: IconRenderConfig): String {
+        val contrastBucket = (config.monochromeContrast.coerceIn(0.5f, 1.5f) * 20f).toInt()
+        return "$packageName|$className|${config.iconPackPackage ?: "sys"}|${config.monochrome}|" +
+            "${config.monochromeStyle.name}|$contrastBucket|${config.monochromeApplyToIconPack}"
     }
-
-    private fun cacheKey(packageName: String, className: String, monochrome: Boolean): String =
-        "$packageName|$className|${if (monochrome) "mono" else "color"}"
 }

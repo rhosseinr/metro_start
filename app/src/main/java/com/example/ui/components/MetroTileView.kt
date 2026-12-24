@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import com.example.data.icon.IconRenderConfig
 import com.example.data.icon.TileIconCache
 import com.example.data.weather.WeatherSnapshot
 import com.example.domain.model.BackgroundDisplayMode
@@ -297,7 +299,9 @@ fun MetroTileView(
                     monochromeIcons = settings.monochromeIcons,
                     hideLabelsOnSmallTiles = settings.hideLabelsOnSmallTiles,
                     accentColorHex = settings.accentColorHex,
-                    iconCache = iconCache
+                    iconCache = iconCache,
+                    iconRenderConfig = remember(settings) { IconRenderConfig.fromSettings(settings) },
+                    iconSizeScale = settings.iconScaleFor(tile.size)
                 )
 
                 tile.tileType == TileType.WIDGET && tile.widgetId >= 0 -> WidgetTileContent(
@@ -307,9 +311,10 @@ fun MetroTileView(
 
                 !tile.liveTileEnabled -> StandardTileFrontFace(
                     tile = tile,
-                    payload = null,
+                    payload = livePayload,
                     settings = settings,
-                    iconCache = iconCache
+                    iconCache = iconCache,
+                    showNotificationBadge = !isEditMode && !tile.isFolder
                 )
 
                 tile.tileType == TileType.CONTACT -> {
@@ -346,28 +351,47 @@ fun MetroTileView(
                 }
 
                 tile.tileType == TileType.CLOCK && livePayload != null -> {
-                    LiveTileFaceSwitcher(
-                        effectiveAnimation = motion.effectiveAnimation,
-                        showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
-                            motion.showFlippedBackFace
-                        } else {
-                            showBackByUpdate
-                        },
-                        front = {
-                            ClockLiveTileContent(
-                                tile = tile,
-                                payload = livePayload,
-                                settings = settings
-                            )
-                        },
-                        back = {
+                    when (settings.clockTileStyle) {
+                        com.example.domain.model.ClockTileStyle.ANALOG -> {
                             ClockAnalogBackFace(
                                 tile = tile,
                                 payload = livePayload,
                                 settings = settings
                             )
                         }
-                    )
+                        com.example.domain.model.ClockTileStyle.DIGITAL,
+                        com.example.domain.model.ClockTileStyle.DUAL -> {
+                            ClockLiveTileContent(
+                                tile = tile,
+                                payload = livePayload,
+                                settings = settings
+                            )
+                        }
+                        com.example.domain.model.ClockTileStyle.FLIP_HYBRID -> {
+                            LiveTileFaceSwitcher(
+                                effectiveAnimation = motion.effectiveAnimation,
+                                showBackFace = if (motion.effectiveAnimation == LiveTileAnimationType.FLIP_3D) {
+                                    motion.showFlippedBackFace
+                                } else {
+                                    showBackByUpdate
+                                },
+                                front = {
+                                    ClockLiveTileContent(
+                                        tile = tile,
+                                        payload = livePayload,
+                                        settings = settings
+                                    )
+                                },
+                                back = {
+                                    ClockAnalogBackFace(
+                                        tile = tile,
+                                        payload = livePayload,
+                                        settings = settings
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
 
                 tile.tileType == TileType.WEATHER -> {
@@ -415,7 +439,8 @@ fun MetroTileView(
                                     tile = tile,
                                     payload = livePayload,
                                     settings = settings,
-                                    iconCache = iconCache
+                                    iconCache = iconCache,
+                                    showNotificationBadge = !isEditMode && !tile.isFolder
                                 )
                             },
                             back = {
@@ -439,7 +464,8 @@ fun MetroTileView(
                             tile = tile,
                             payload = livePayload,
                             settings = settings,
-                            iconCache = iconCache
+                            iconCache = iconCache,
+                            showNotificationBadge = !isEditMode && !tile.isFolder
                         )
                     }
                 }
@@ -448,30 +474,40 @@ fun MetroTileView(
                     tile = tile,
                     payload = livePayload,
                     settings = settings,
-                    iconCache = iconCache
+                    iconCache = iconCache,
+                    showNotificationBadge = !isEditMode && !tile.isFolder
                 )
             }
 
-            // Badge count (bottom-right corner, Windows 10 Mobile style, scaled for 4-column mode)
+            // Corner badge only for special live faces that don't render StandardTileFrontFace
+            val usesSpecialFrontFace = tile.tileType == TileType.CONTACT ||
+                tile.tileType == TileType.PHOTOS ||
+                tile.tileType == TileType.CLOCK ||
+                tile.tileType == TileType.WEATHER ||
+                tile.tileType == TileType.CALENDAR
             val badgeCount = livePayload?.badgeCount ?: 0
-            if (badgeCount > 0 && !isEditMode && !tile.isFolder) {
+            if (usesSpecialFrontFace && badgeCount > 0 && !isEditMode && !tile.isFolder) {
                 val isExtraTiles = settings.mediumColumns >= 4
                 Text(
-                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    text = formatBadgeCount(badgeCount),
                     color = Color.White,
-                    fontSize = when {
-                        tile.size == TileSize.SMALL && isExtraTiles -> 9.5.sp
-                        tile.size == TileSize.SMALL -> 13.sp
-                        isExtraTiles -> 13.sp
-                        else -> 18.sp
-                    },
-                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(
+                        fontSize = when {
+                            tile.size == TileSize.SMALL && isExtraTiles -> 9.5.sp
+                            tile.size == TileSize.SMALL -> 13.sp
+                            isExtraTiles -> 13.sp
+                            else -> 18.sp
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(
                             end = if (isExtraTiles) 4.dp else 8.dp,
                             bottom = if (isExtraTiles) 3.dp else 6.dp
                         )
+                        .testTag("tile_badge_${tile.id}")
                 )
             }
 
@@ -529,7 +565,8 @@ private fun StandardTileFrontFace(
     tile: TileItem,
     payload: LiveTilePayload?,
     settings: LauncherSettings,
-    iconCache: TileIconCache
+    iconCache: TileIconCache,
+    showNotificationBadge: Boolean = false
 ) {
     // Calendar & People show rich live content directly on the front face
     if (tile.tileType == TileType.CALENDAR && payload != null) {
@@ -541,55 +578,141 @@ private fun StandardTileFrontFace(
         return
     }
 
-    var bitmap by remember(tile.packageName, tile.className, settings.monochromeIcons) {
+    val iconConfig = remember(
+        settings.monochromeIcons,
+        settings.iconPackPackage,
+        settings.monochromeIconStyle,
+        settings.monochromeContrast,
+        settings.monochromeApplyToIconPack
+    ) {
+        IconRenderConfig.fromSettings(settings)
+    }
+
+    var bitmap by remember(tile.packageName, tile.className, iconConfig) {
         mutableStateOf(
             if (tile.packageName.isNotBlank() && !tile.packageName.startsWith("builtin.")) {
-                iconCache.getCachedSync(tile.packageName, tile.className, settings.monochromeIcons)
+                iconCache.getCachedSync(tile.packageName, tile.className, iconConfig)
             } else {
                 null
             }
         )
     }
 
-    LaunchedEffect(tile.packageName, tile.className, settings.monochromeIcons) {
+    LaunchedEffect(tile.packageName, tile.className, iconConfig) {
         if (tile.packageName.isNotBlank() && !tile.packageName.startsWith("builtin.")) {
-            bitmap = iconCache.getOrLoadIcon(tile.packageName, tile.className, settings.monochromeIcons)
+            bitmap = iconCache.getOrLoadIcon(tile.packageName, tile.className, iconConfig, 144)
         }
     }
 
+    val badgeCount = if (showNotificationBadge) (payload?.badgeCount ?: 0) else 0
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val minDim = if (maxWidth < maxHeight) maxWidth else maxHeight
         val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
         val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
 
         val showLabel = tile.size != TileSize.SMALL || (!settings.hideLabelsOnSmallTiles && !isVeryCompact)
-        // Adaptive icon sizes so icons never collide with labels in 4-column ("Show more tiles") mode
-        val iconSize = when {
-            tile.size == TileSize.SMALL && isVeryCompact -> 20.dp
-            tile.size == TileSize.SMALL -> SMALL_TILE_ICON_SIZE_DP
-            isCompact -> 32.dp
-            else -> STANDARD_TILE_ICON_SIZE_DP
+        // Generous proportional Windows 10 Mobile icon sizing scaled by user preference per tile size
+        val baseIconSize = when {
+            tile.size == TileSize.SMALL && isVeryCompact -> (minDim * 0.58f).coerceIn(24.dp, 30.dp)
+            tile.size == TileSize.SMALL -> (minDim * 0.56f).coerceIn(SMALL_TILE_ICON_SIZE_DP, 38.dp)
+            tile.size == TileSize.LARGE -> (minDim * 0.42f).coerceIn(LARGE_TILE_ICON_SIZE_DP, 108.dp)
+            isCompact -> (minDim * 0.54f).coerceIn(COMPACT_MEDIUM_ICON_SIZE_DP, 52.dp)
+            else -> (minDim * 0.52f).coerceIn(STANDARD_TILE_ICON_SIZE_DP, 70.dp)
+        }
+        val safeReserve = when {
+            !showLabel -> 6.dp
+            tile.size == TileSize.SMALL -> 12.dp
+            else -> 20.dp
+        }
+        val maxAllowedIcon = (minDim - safeReserve).coerceAtLeast(18.dp)
+        val scaledIconSize = (baseIconSize * settings.iconScaleFor(tile.size)).coerceIn(16.dp, maxAllowedIcon)
+        val iconBottomPad = when {
+            !showLabel -> 0.dp
+            tile.size == TileSize.SMALL -> 8.dp
+            isCompact -> 12.dp
+            else -> 14.dp
         }
 
         val loaded = bitmap
-        if (loaded != null) {
-            Image(
-                bitmap = loaded.asImageBitmap(),
-                contentDescription = tile.label,
+        if (badgeCount > 0) {
+            // Classic Windows Phone / Windows 10 Mobile style: icon paired with notification count right beside it
+            val badgeText = formatBadgeCount(badgeCount)
+            val pairIconSize = when {
+                tile.size == TileSize.SMALL && isVeryCompact -> (scaledIconSize * 0.66f).coerceIn(15.dp, 20.dp)
+                tile.size == TileSize.SMALL -> (scaledIconSize * 0.68f).coerceIn(18.dp, 26.dp)
+                isCompact -> (scaledIconSize * 0.78f).coerceIn(26.dp, 40.dp)
+                tile.size == TileSize.LARGE -> (scaledIconSize * 0.88f).coerceIn(48.dp, 86.dp)
+                else -> (scaledIconSize * 0.82f).coerceIn(36.dp, 58.dp)
+            }
+            val countFontSize = when {
+                tile.size == TileSize.SMALL && isVeryCompact -> 11.sp
+                tile.size == TileSize.SMALL -> 13.5.sp
+                isCompact -> 19.sp
+                tile.size == TileSize.LARGE -> 40.sp
+                else -> 27.sp
+            }
+            val pairSpacing = when {
+                tile.size == TileSize.SMALL -> 2.5.dp
+                isCompact -> 4.dp
+                tile.size == TileSize.LARGE -> 10.dp
+                else -> 7.dp
+            }
+            Row(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(bottom = if (showLabel && isCompact && tile.size != TileSize.SMALL) 6.dp else 0.dp)
-                    .size(iconSize)
-            )
+                    .padding(bottom = iconBottomPad, start = 3.dp, end = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (loaded != null) {
+                    Image(
+                        bitmap = loaded.asImageBitmap(),
+                        contentDescription = tile.label,
+                        modifier = Modifier.size(pairIconSize)
+                    )
+                } else {
+                    Icon(
+                        imageVector = fallbackMetroIcon(tile),
+                        contentDescription = tile.label,
+                        tint = Color.White,
+                        modifier = Modifier.size(pairIconSize)
+                    )
+                }
+                Spacer(Modifier.width(pairSpacing))
+                Text(
+                    text = badgeText,
+                    color = Color.White,
+                    style = TextStyle(
+                        fontSize = countFontSize,
+                        fontWeight = if (tile.size == TileSize.SMALL) FontWeight.SemiBold else FontWeight.Light,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("tile_badge_${tile.id}")
+                )
+            }
         } else {
-            Icon(
-                imageVector = fallbackMetroIcon(tile),
-                contentDescription = tile.label,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = if (showLabel && isCompact && tile.size != TileSize.SMALL) 6.dp else 0.dp)
-                    .size(iconSize)
-            )
+            if (loaded != null) {
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = tile.label,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = iconBottomPad)
+                        .size(scaledIconSize)
+                )
+            } else {
+                Icon(
+                    imageVector = fallbackMetroIcon(tile),
+                    contentDescription = tile.label,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = iconBottomPad)
+                        .size(scaledIconSize)
+                )
+            }
         }
 
         if (showLabel) {
@@ -622,6 +745,9 @@ private fun LiveTileBackFace(
         }
         val showBottomLabel = (tile.size != TileSize.SMALL || !settings.hideLabelsOnSmallTiles) && !isVeryCompact
 
+        val badgeText = if (payload.badgeCount > 0) formatBadgeCount(payload.badgeCount) else null
+        val smallPrimaryText = payload.body.ifBlank { payload.title.ifBlank { tile.label } }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -630,21 +756,22 @@ private fun LiveTileBackFace(
         ) {
             Column {
                 Text(
-                    text = payload.title.ifBlank { tile.label },
+                    text = if (tile.size == TileSize.SMALL) smallPrimaryText else payload.title.ifBlank { tile.label },
                     color = Color.White,
                     fontSize = when {
-                        tile.size == TileSize.SMALL && isVeryCompact -> 9.sp
-                        tile.size == TileSize.SMALL -> 11.sp
+                        tile.size == TileSize.SMALL && isVeryCompact -> 8.5.sp
+                        tile.size == TileSize.SMALL -> 10.sp
                         isCompact || isWideCompact -> 11.5.sp
                         else -> 15.sp
                     },
                     lineHeight = when {
-                        tile.size == TileSize.SMALL && isVeryCompact -> 10.5.sp
+                        tile.size == TileSize.SMALL && isVeryCompact -> 10.sp
+                        tile.size == TileSize.SMALL -> 12.sp
                         isCompact || isWideCompact -> 13.5.sp
                         else -> 18.sp
                     },
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = if (tile.size == TileSize.SMALL) 2 else if (isCompact) 1 else 2,
+                    maxLines = if (tile.size == TileSize.SMALL) 3 else if (isCompact) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (payload.body.isNotBlank() && tile.size != TileSize.SMALL) {
@@ -675,20 +802,48 @@ private fun LiveTileBackFace(
                 }
             }
             if (showBottomLabel) {
-                Text(
-                    text = tile.label,
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = if (isCompact || isWideCompact) 9.sp else 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = tile.label,
+                        color = Color.White.copy(alpha = 0.82f),
+                        fontSize = if (isCompact || isWideCompact) 9.sp else 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (badgeText != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = badgeText,
+                            color = Color.White,
+                            style = TextStyle(
+                                fontSize = if (isCompact || isWideCompact) 10.sp else 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private val SMALL_TILE_ICON_SIZE_DP = 26.dp
-private val STANDARD_TILE_ICON_SIZE_DP = 44.dp
+internal fun formatBadgeCount(count: Int): String = when {
+    count <= 0 -> ""
+    count > 99 -> "99+"
+    else -> count.toString()
+}
+
+private val SMALL_TILE_ICON_SIZE_DP = 34.dp
+private val COMPACT_MEDIUM_ICON_SIZE_DP = 46.dp
+private val STANDARD_TILE_ICON_SIZE_DP = 62.dp
+private val LARGE_TILE_ICON_SIZE_DP = 84.dp
 
 @Composable
 private fun WidgetTileContent(tile: TileItem, widgetHost: MetroWidgetHost) {

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.icon.IconRenderConfig
 import com.example.domain.model.SwipeDownAction
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.WallpaperMode
@@ -218,10 +219,12 @@ fun LauncherRootScreen(
                     AllAppsScreen(
                         groupedApps = uiState.groupedApps,
                         recentlyAddedApps = uiState.recentlyAddedApps,
+                        pinnedAppKeys = uiState.pinnedAppKeys,
                         settings = effectiveSettings,
                         iconCache = viewModel.iconCache,
                         onAppClick = viewModel::onAppTapped,
                         onPinToStart = viewModel::pinAppToStart,
+                        onUnpinFromStart = viewModel::unpinAppFromStart,
                         onAppInfo = { viewModel.openAppInfo(it.packageName) },
                         onUninstall = { viewModel.uninstallApp(it.packageName) },
                         onBackToStart = { coroutineScope.launch { pagerState.animateScrollToPage(0) } }
@@ -362,7 +365,12 @@ fun LauncherRootScreen(
                     onDetectWeatherLocation = { viewModel.refreshWeatherNow(forceDeviceLocation = true) },
                     onRefreshWeatherNow = { viewModel.refreshWeatherNow(forceDeviceLocation = false) },
                     onSearchWeatherCities = viewModel::searchWeatherCities,
-                    onClearWeatherCitySearch = viewModel::clearWeatherCitySearch
+                    onClearWeatherCitySearch = viewModel::clearWeatherCitySearch,
+                    installedIconPacks = uiState.installedIconPacks,
+                    sampleApps = uiState.installedApps,
+                    iconCache = viewModel.iconCache,
+                    onRefreshIconPacks = { viewModel.refreshIconPacks(showFeedback = true) },
+                    onSelectIconPack = viewModel::selectIconPack
                 )
             }
 
@@ -399,6 +407,9 @@ fun LauncherRootScreen(
                     onDismiss = viewModel::closeTileCustomization,
                     iconCache = viewModel.iconCache,
                     monochromeIcons = effectiveSettings.monochromeIcons,
+                    iconRenderConfig = remember(effectiveSettings) {
+                        IconRenderConfig.fromSettings(effectiveSettings)
+                    },
                     hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles,
                     onManageGooglePhotos = viewModel::openPhotosTileSettings,
                     onManageWeather = viewModel::openWeatherTileSettings

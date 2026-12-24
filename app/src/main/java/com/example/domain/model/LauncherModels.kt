@@ -128,6 +128,54 @@ enum class FolderPreviewStyle(
     SINGLE_ICON("Single", "Lead app icon with item count", 1)
 }
 
+@Serializable
+enum class MonochromeIconStyle(
+    val displayName: String,
+    val description: String
+) {
+    CRISP_GLYPH(
+        "Crisp Glyph",
+        "Removes uniform backgrounds and creates clean white silhouettes"
+    ),
+    EDGE_OUTLINE(
+        "Outline",
+        "Turns complex and colorful icons into minimalist white line contours"
+    ),
+    DUOTONE(
+        "Shaded",
+        "Preserves subtle shading depth inside the white monochrome glyph"
+    )
+}
+
+@Serializable
+enum class ClockTileStyle(
+    val displayName: String,
+    val description: String
+) {
+    FLIP_HYBRID(
+        "Digital & Analog",
+        "Alternates smoothly between digital readout and analog dial"
+    ),
+    DIGITAL(
+        "Digital only",
+        "Always shows the clean digital time readout"
+    ),
+    ANALOG(
+        "Analog only",
+        "Always shows the minimalist analog watch dial"
+    ),
+    DUAL(
+        "Dual face",
+        "Shows both digital time and analog dial together"
+    )
+}
+
+@Immutable
+data class IconPackInfo(
+    val packageName: String,
+    val label: String
+)
+
 /**
  * Immutable UI model for a Start screen tile or folder.
  */
@@ -263,6 +311,14 @@ data class LauncherSettings(
     val parallaxEnabled: Boolean = true,
     val hideLabelsOnSmallTiles: Boolean = false,
     val monochromeIcons: Boolean = true,
+    val monochromeIconStyle: MonochromeIconStyle = MonochromeIconStyle.CRISP_GLYPH,
+    val monochromeContrast: Float = 1.0f,
+    val monochromeApplyToIconPack: Boolean = true,
+    val iconPackPackage: String? = null,
+    val smallTileIconScale: Float = 1.0f,
+    val mediumTileIconScale: Float = 1.0f,
+    val wideTileIconScale: Float = 1.0f,
+    val largeTileIconScale: Float = 1.0f,
     val liveTilesEnabled: Boolean = true,
     val liveTileSpeed: LiveTileSpeed = LiveTileSpeed.NORMAL,
     val liveTileEffectMode: LiveTileEffectMode = LiveTileEffectMode.WINDOWS_MIXED,
@@ -283,9 +339,17 @@ data class LauncherSettings(
     val photoTileShuffle: Boolean = false,
     val photoTileShowCaption: Boolean = true,
     val quickActionOrder: List<QuickActionType> = QuickActionType.entries,
-    val disabledLiveTilePackages: Set<String> = emptySet()
+    val disabledLiveTilePackages: Set<String> = emptySet(),
+    val clockTileStyle: ClockTileStyle = ClockTileStyle.FLIP_HYBRID
 ) {
     val unitColumns: Int get() = (mediumColumns.coerceIn(3, 4)) * 2
+
+    fun iconScaleFor(size: TileSize): Float = when (size) {
+        TileSize.SMALL -> smallTileIconScale
+        TileSize.MEDIUM -> mediumTileIconScale
+        TileSize.WIDE -> wideTileIconScale
+        TileSize.LARGE -> largeTileIconScale
+    }.coerceIn(0.6f, 1.4f)
 }
 
 /**

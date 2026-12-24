@@ -13,9 +13,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.BackgroundDisplayMode
+import com.example.domain.model.ClockTileStyle
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileEffectMode
 import com.example.domain.model.LiveTileSpeed
+import com.example.domain.model.MonochromeIconStyle
 import com.example.domain.model.QuickActionType
 import com.example.domain.model.SwipeDownAction
 import com.example.domain.model.ThemeMode
@@ -51,6 +53,14 @@ class LauncherSettingsStore @Inject constructor(
         val PARALLAX_ENABLED = booleanPreferencesKey("parallax_enabled")
         val HIDE_SMALL_LABELS = booleanPreferencesKey("hide_small_labels")
         val MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons")
+        val MONOCHROME_ICON_STYLE = stringPreferencesKey("monochrome_icon_style")
+        val MONOCHROME_CONTRAST = floatPreferencesKey("monochrome_contrast")
+        val MONOCHROME_APPLY_TO_ICON_PACK = booleanPreferencesKey("monochrome_apply_to_icon_pack")
+        val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
+        val SMALL_TILE_ICON_SCALE = floatPreferencesKey("small_tile_icon_scale")
+        val MEDIUM_TILE_ICON_SCALE = floatPreferencesKey("medium_tile_icon_scale")
+        val WIDE_TILE_ICON_SCALE = floatPreferencesKey("wide_tile_icon_scale")
+        val LARGE_TILE_ICON_SCALE = floatPreferencesKey("large_tile_icon_scale")
         val LIVE_TILES_ENABLED = booleanPreferencesKey("live_tiles_enabled")
         val LIVE_TILE_SPEED = stringPreferencesKey("live_tile_speed")
         val LIVE_TILE_EFFECT_MODE = stringPreferencesKey("live_tile_effect_mode")
@@ -72,6 +82,7 @@ class LauncherSettingsStore @Inject constructor(
         val PHOTO_TILE_SHOW_CAPTION = booleanPreferencesKey("photo_tile_show_caption")
         val QUICK_ACTION_ORDER = stringPreferencesKey("quick_action_order")
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
+        val CLOCK_TILE_STYLE = stringPreferencesKey("clock_tile_style")
     }
 
     private fun readSettings(prefs: Preferences): LauncherSettings {
@@ -109,6 +120,18 @@ class LauncherSettingsStore @Inject constructor(
             parallaxEnabled = prefs[Keys.PARALLAX_ENABLED] ?: true,
             hideLabelsOnSmallTiles = prefs[Keys.HIDE_SMALL_LABELS] ?: false,
             monochromeIcons = prefs[Keys.MONOCHROME_ICONS] ?: true,
+            monochromeIconStyle = runCatching {
+                MonochromeIconStyle.valueOf(
+                    prefs[Keys.MONOCHROME_ICON_STYLE] ?: MonochromeIconStyle.CRISP_GLYPH.name
+                )
+            }.getOrDefault(MonochromeIconStyle.CRISP_GLYPH),
+            monochromeContrast = (prefs[Keys.MONOCHROME_CONTRAST] ?: 1.0f).coerceIn(0.5f, 1.5f),
+            monochromeApplyToIconPack = prefs[Keys.MONOCHROME_APPLY_TO_ICON_PACK] ?: true,
+            iconPackPackage = prefs[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
+            smallTileIconScale = (prefs[Keys.SMALL_TILE_ICON_SCALE] ?: 1.0f).coerceIn(0.6f, 1.4f),
+            mediumTileIconScale = (prefs[Keys.MEDIUM_TILE_ICON_SCALE] ?: 1.0f).coerceIn(0.6f, 1.4f),
+            wideTileIconScale = (prefs[Keys.WIDE_TILE_ICON_SCALE] ?: 1.0f).coerceIn(0.6f, 1.4f),
+            largeTileIconScale = (prefs[Keys.LARGE_TILE_ICON_SCALE] ?: 1.0f).coerceIn(0.6f, 1.4f),
             liveTilesEnabled = prefs[Keys.LIVE_TILES_ENABLED] ?: true,
             liveTileSpeed = runCatching {
                 LiveTileSpeed.valueOf(prefs[Keys.LIVE_TILE_SPEED] ?: LiveTileSpeed.NORMAL.name)
@@ -139,7 +162,10 @@ class LauncherSettingsStore @Inject constructor(
             photoTileShuffle = prefs[Keys.PHOTO_TILE_SHUFFLE] ?: false,
             photoTileShowCaption = prefs[Keys.PHOTO_TILE_SHOW_CAPTION] ?: true,
             quickActionOrder = qaOrder,
-            disabledLiveTilePackages = prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] ?: emptySet()
+            disabledLiveTilePackages = prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] ?: emptySet(),
+            clockTileStyle = runCatching {
+                ClockTileStyle.valueOf(prefs[Keys.CLOCK_TILE_STYLE] ?: ClockTileStyle.FLIP_HYBRID.name)
+            }.getOrDefault(ClockTileStyle.FLIP_HYBRID)
         )
     }
 
@@ -168,6 +194,18 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.PARALLAX_ENABLED] = next.parallaxEnabled
             prefs[Keys.HIDE_SMALL_LABELS] = next.hideLabelsOnSmallTiles
             prefs[Keys.MONOCHROME_ICONS] = next.monochromeIcons
+            prefs[Keys.MONOCHROME_ICON_STYLE] = next.monochromeIconStyle.name
+            prefs[Keys.MONOCHROME_CONTRAST] = next.monochromeContrast.coerceIn(0.5f, 1.5f)
+            prefs[Keys.MONOCHROME_APPLY_TO_ICON_PACK] = next.monochromeApplyToIconPack
+            if (!next.iconPackPackage.isNullOrBlank()) {
+                prefs[Keys.ICON_PACK_PACKAGE] = next.iconPackPackage
+            } else {
+                prefs.remove(Keys.ICON_PACK_PACKAGE)
+            }
+            prefs[Keys.SMALL_TILE_ICON_SCALE] = next.smallTileIconScale.coerceIn(0.6f, 1.4f)
+            prefs[Keys.MEDIUM_TILE_ICON_SCALE] = next.mediumTileIconScale.coerceIn(0.6f, 1.4f)
+            prefs[Keys.WIDE_TILE_ICON_SCALE] = next.wideTileIconScale.coerceIn(0.6f, 1.4f)
+            prefs[Keys.LARGE_TILE_ICON_SCALE] = next.largeTileIconScale.coerceIn(0.6f, 1.4f)
             prefs[Keys.LIVE_TILES_ENABLED] = next.liveTilesEnabled
             prefs[Keys.LIVE_TILE_SPEED] = next.liveTileSpeed.name
             prefs[Keys.LIVE_TILE_EFFECT_MODE] = next.liveTileEffectMode.name
@@ -189,6 +227,7 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.PHOTO_TILE_SHOW_CAPTION] = next.photoTileShowCaption
             prefs[Keys.QUICK_ACTION_ORDER] = next.quickActionOrder.joinToString(",") { it.name }
             prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] = next.disabledLiveTilePackages
+            prefs[Keys.CLOCK_TILE_STYLE] = next.clockTileStyle.name
         }
     }
 }

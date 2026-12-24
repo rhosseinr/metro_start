@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Cloud
@@ -16,12 +17,24 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Logical grouping headers inside the Personalization category screen.
+ */
+enum class PersonalizationGroup(val title: String) {
+    APPEARANCE("Appearance & background"),
+    GRID("Start grid & tiles"),
+    ICONS("Icons & sizing")
+}
 
 /**
  * Top-level Windows 10 Mobile (Creators Update) Settings categories.
@@ -38,7 +51,7 @@ enum class SettingsCategory(
     ),
     PERSONALIZATION(
         title = "Personalization",
-        subtitle = "Start, glass mode, background, colors, tiles",
+        subtitle = "Background, colors, grid, icon packs, sizes",
         icon = Icons.Outlined.Palette
     ),
     LIVE_TILES(
@@ -79,15 +92,16 @@ enum class SettingsSubcategory(
     val title: String,
     val description: String,
     val icon: ImageVector,
-    val searchKeywords: List<String>
+    val searchKeywords: List<String>,
+    val personalizationGroup: PersonalizationGroup? = null
 ) {
     // System
     DISPLAY_BARS(
         category = SettingsCategory.SYSTEM,
         title = "Display & bars",
-        description = "Windows status bar, navigation bar, small tile labels",
+        description = "Windows status bar and navigation bar",
         icon = Icons.Outlined.Devices,
-        searchKeywords = listOf("status bar", "navigation bar", "nav", "labels", "display")
+        searchKeywords = listOf("status bar", "navigation bar", "nav", "display")
     ),
     NOTIFICATIONS_ACTION_CENTER(
         category = SettingsCategory.SYSTEM,
@@ -111,20 +125,50 @@ enum class SettingsSubcategory(
         searchKeywords = listOf("about", "version", "api", "content provider", "broadcast", "build")
     ),
 
-    // Personalization
-    START_LAYOUT(
+    // Personalization — Appearance & background
+    BACKGROUND_GLASS(
         category = SettingsCategory.PERSONALIZATION,
-        title = "Start",
-        description = "More tiles, background blur, wallpaper, transparency, monochrome icons",
-        icon = Icons.Outlined.GridView,
-        searchKeywords = listOf("columns", "more tiles", "blur", "background blur", "بلر", "تار", "تاری", "glass", "background", "wallpaper", "android", "tiles only", "full screen", "transparent", "opacity", "parallax", "monochrome", "icons")
+        title = "Background & blur",
+        description = "Wallpaper source, display mode, blur intensity, and parallax",
+        icon = Icons.Outlined.Wallpaper,
+        searchKeywords = listOf("wallpaper", "background", "photo", "blur", "background blur", "بلر", "تار", "تاری", "glass", "android", "tiles only", "full screen", "parallax", "پس زمینه", "والپیپر"),
+        personalizationGroup = PersonalizationGroup.APPEARANCE
     ),
     COLORS_THEME(
         category = SettingsCategory.PERSONALIZATION,
-        title = "Colors",
-        description = "Dark or Light mode, Android Dynamic Theme (Material You), and 48 Windows accent colors",
+        title = "Colors & theme",
+        description = "Dark or Light mode, Material You, 48 Windows accents, and tile colors",
         icon = Icons.Outlined.ColorLens,
-        searchKeywords = listOf("accent", "color", "dynamic", "material you", "monet", "wallpaper color", "داینامیک", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple")
+        searchKeywords = listOf("accent", "color", "dynamic", "material you", "monet", "wallpaper color", "داینامیک", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple", "رنگ", "تم"),
+        personalizationGroup = PersonalizationGroup.APPEARANCE
+    ),
+
+    // Personalization — Start grid & tiles
+    START_LAYOUT(
+        category = SettingsCategory.PERSONALIZATION,
+        title = "Grid & tiles",
+        description = "Column density, tile transparency, and small tile labels",
+        icon = Icons.Outlined.GridView,
+        searchKeywords = listOf("columns", "more tiles", "grid", "transparent", "opacity", "labels", "small tile", "layout", "تایل", "شفافیت", "ستون", "چیدمان"),
+        personalizationGroup = PersonalizationGroup.GRID
+    ),
+
+    // Personalization — Icons & sizing
+    ICON_PACKS(
+        category = SettingsCategory.PERSONALIZATION,
+        title = "Icons & icon packs",
+        description = "Installed icon packs and monochrome glyph styles",
+        icon = Icons.Outlined.AutoAwesomeMosaic,
+        searchKeywords = listOf("icon", "icons", "icon pack", "pack", "nova", "adw", "apex", "whicons", "monochrome", "glyph", "outline", "shaded", "duotone", "contrast", "white", "silhouette", "پک", "آیکون", "ایکون", "تک رنگ", "سفید"),
+        personalizationGroup = PersonalizationGroup.ICONS
+    ),
+    ICON_SIZES(
+        category = SettingsCategory.PERSONALIZATION,
+        title = "Icon sizes",
+        description = "Adjust icon scale separately for Small, Medium, Wide, and Large tiles",
+        icon = Icons.Outlined.PhotoSizeSelectLarge,
+        searchKeywords = listOf("size", "icon size", "scale", "small", "medium", "wide", "large", "enlarge", "shrink", "سایز", "اندازه", "بزرگ", "کوچک", "آیکون", "ایکون"),
+        personalizationGroup = PersonalizationGroup.ICONS
     ),
 
     // Live Tiles
@@ -134,6 +178,13 @@ enum class SettingsSubcategory(
         description = "Enable Live Tiles, choose 3D flip or pulse effect, and set speed",
         icon = Icons.Outlined.Tune,
         searchKeywords = listOf("live tiles", "flip", "pulse", "3d", "peek", "slide", "animation", "speed", "slow", "fast", "normal", "disable", "static", "per tile", "لایو تایل", "تایل", "غیرفعال", "خاموش", "استاتیک")
+    ),
+    CLOCK_TILE(
+        category = SettingsCategory.LIVE_TILES,
+        title = "Clock tile",
+        description = "Choose digital, analog, dual, or flipping clock display",
+        icon = Icons.Outlined.Schedule,
+        searchKeywords = listOf("clock", "time", "analog", "digital", "dual", "watch", "dial", "ساعت", "آنالوگ", "دیجیتال", "دوگانه", "تایل ساعت")
     ),
     WEATHER_TILE(
         category = SettingsCategory.LIVE_TILES,

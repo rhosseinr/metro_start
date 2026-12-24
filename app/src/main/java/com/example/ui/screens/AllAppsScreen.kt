@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +37,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.icon.IconRenderConfig
 import com.example.data.icon.TileIconCache
 import com.example.domain.engine.GroupedAppList
 import com.example.domain.engine.JumpListKey
@@ -90,10 +95,12 @@ private val AppListSquareSize = 42.dp
 fun AllAppsScreen(
     groupedApps: GroupedAppList,
     recentlyAddedApps: List<AppEntry>,
+    pinnedAppKeys: Set<String> = emptySet(),
     settings: LauncherSettings,
     iconCache: TileIconCache,
     onAppClick: (AppEntry) -> Unit,
     onPinToStart: (AppEntry) -> Unit,
+    onUnpinFromStart: (AppEntry) -> Unit = {},
     onAppInfo: (AppEntry) -> Unit,
     onUninstall: (AppEntry) -> Unit,
     onBackToStart: () -> Unit,
@@ -104,6 +111,15 @@ fun AllAppsScreen(
     var showJumpList by remember { mutableStateOf(false) }
     var contextMenuApp by remember { mutableStateOf<AppEntry?>(null) }
     val accent = Color(settings.accentColorHex)
+    val iconConfig = remember(
+        settings.monochromeIcons,
+        settings.iconPackPackage,
+        settings.monochromeIconStyle,
+        settings.monochromeContrast,
+        settings.monochromeApplyToIconPack
+    ) {
+        IconRenderConfig.fromSettings(settings)
+    }
 
     BackHandler(enabled = contextMenuApp != null || showJumpList) {
         when {
@@ -224,7 +240,7 @@ fun AllAppsScreen(
                         AppListRow(
                             app = app,
                             accent = accent,
-                            monochrome = settings.monochromeIcons,
+                            iconConfig = iconConfig,
                             iconCache = iconCache,
                             onClick = { onAppClick(app) },
                             onLongClick = { contextMenuApp = app }
@@ -283,7 +299,7 @@ fun AllAppsScreen(
                         AppListRow(
                             app = app,
                             accent = accent,
-                            monochrome = settings.monochromeIcons,
+                            iconConfig = iconConfig,
                             iconCache = iconCache,
                             onClick = { onAppClick(app) },
                             onLongClick = { contextMenuApp = app }
@@ -315,6 +331,9 @@ fun AllAppsScreen(
         // In-window Metro App Context Menu Overlay (avoids Android Pop-Up Window BLASTBufferQueue dtor race)
         val menuApp = contextMenuApp
         if (menuApp != null) {
+            val isPinned = remember(menuApp, pinnedAppKeys) {
+                menuApp.componentKey in pinnedAppKeys || "${menuApp.packageName}/*" in pinnedAppKeys
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -326,6 +345,7 @@ fun AllAppsScreen(
             ) {
                 Column(
                     modifier = Modifier
+                        .widthIn(max = 360.dp)
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
                         .border(1.dp, accent, RectangleShape)
@@ -342,42 +362,59 @@ fun AllAppsScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable {
                                 contextMenuApp = null
-                                onPinToStart(menuApp)
+                                if (isPinned) onUnpinFromStart(menuApp) else onPinToStart(menuApp)
                             }
                             .padding(horizontal = 14.dp, vertical = 14.dp)
-                            .testTag("context_pin_to_start")
+                            .testTag(if (isPinned) "context_unpin_from_start" else "context_pin_to_start"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(stringResource(R.string.pin_to_start), color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
+                        Icon(
+                            imageVector = if (isPinned) Icons.Default.Close else Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = if (isPinned) accent else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(if (isPinned) R.string.unpin_from_start else R.string.pin_to_start),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp
+                        )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable {
                                 contextMenuApp = null
                                 onAppInfo(menuApp)
                             }
                             .padding(horizontal = 14.dp, vertical = 14.dp)
-                            .testTag("context_app_info")
+                            .testTag("context_app_info"),
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         Text(stringResource(R.string.app_info), color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
                             .clickable {
                                 contextMenuApp = null
                                 onUninstall(menuApp)
                             }
                             .padding(horizontal = 14.dp, vertical = 14.dp)
-                            .testTag("context_uninstall")
+                            .testTag("context_uninstall"),
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         Text(stringResource(R.string.uninstall_app), color = Color(0xFFE81123), fontSize = 15.sp)
                     }
@@ -392,19 +429,19 @@ fun AllAppsScreen(
 private fun AppListRow(
     app: AppEntry,
     accent: Color,
-    monochrome: Boolean,
+    iconConfig: IconRenderConfig,
     iconCache: TileIconCache,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
 
-    var bitmap by remember(app.componentKey, monochrome) {
-        mutableStateOf(iconCache.getCachedSync(app.packageName, app.className, monochrome))
+    var bitmap by remember(app.componentKey, iconConfig) {
+        mutableStateOf(iconCache.getCachedSync(app.packageName, app.className, iconConfig))
     }
-    LaunchedEffect(app.componentKey, monochrome) {
+    LaunchedEffect(app.componentKey, iconConfig) {
         if (bitmap == null) {
-            bitmap = iconCache.getOrLoadIcon(app.packageName, app.className, monochrome, 84)
+            bitmap = iconCache.getOrLoadIcon(app.packageName, app.className, iconConfig, 96)
         }
     }
 

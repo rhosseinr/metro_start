@@ -57,16 +57,31 @@ object TilePackingEngine {
         val dragged = currentPacked.find { it.id == draggedId } ?: return currentPacked
         val others = currentPacked.filterNot { it.id == draggedId }
 
+        val colSpan = dragged.size.colSpan.coerceAtMost(unitColumns)
         val clampedRow = targetRow.coerceAtLeast(0)
-        val clampedCol = targetCol.coerceIn(0, (unitColumns - 1).coerceAtLeast(0))
+        val clampedCol = targetCol.coerceIn(0, (unitColumns - colSpan).coerceAtLeast(0))
 
-        // Find insertion index among remaining tiles ordered by (row, col)
-        val insertIndex = others.indexOfFirst { other ->
-            other.row > clampedRow || (other.row == clampedRow && other.col >= clampedCol)
-        }.let { idx -> if (idx == -1) others.size else idx }
+        if (clampedRow == dragged.row && clampedCol == dragged.col) {
+            return currentPacked
+        }
+
+        val movingForward = clampedRow > dragged.row ||
+            (clampedRow == dragged.row && clampedCol > dragged.col)
+
+        val insertIndex = if (movingForward) {
+            val lastAtOrBefore = others.indexOfLast { other ->
+                other.row < clampedRow || (other.row == clampedRow && other.col <= clampedCol)
+            }
+            if (lastAtOrBefore == -1) 0 else lastAtOrBefore + 1
+        } else {
+            val firstAtOrAfter = others.indexOfFirst { other ->
+                other.row > clampedRow || (other.row == clampedRow && other.col >= clampedCol)
+            }
+            if (firstAtOrAfter == -1) others.size else firstAtOrAfter
+        }
 
         val reordered = others.toMutableList().apply {
-            add(insertIndex, dragged)
+            add(insertIndex.coerceIn(0, others.size), dragged)
         }.mapIndexed { idx, tile -> tile.copy(sortOrder = idx) }
 
         return pack(reordered, unitColumns)

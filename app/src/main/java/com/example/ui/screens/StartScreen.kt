@@ -8,9 +8,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +35,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +76,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -79,6 +88,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
@@ -183,12 +193,37 @@ fun StartScreen(
     val accentColor = Color(settings.accentColorHex)
 
     var draggingTileId by remember { mutableStateOf<String?>(null) }
-    var dragDeltaX by remember { mutableFloatStateOf(0f) }
-    var dragDeltaY by remember { mutableFloatStateOf(0f) }
+    var dragRawDeltaX by remember { mutableFloatStateOf(0f) }
+    var dragRawDeltaY by remember { mutableFloatStateOf(0f) }
+    var dragStartScrollY by remember { mutableIntStateOf(0) }
+    var dragStartOriginX by remember { mutableIntStateOf(0) }
+    var dragStartOriginY by remember { mutableIntStateOf(0) }
+    var dragStartRow by remember { mutableIntStateOf(0) }
+    var dragStartCol by remember { mutableIntStateOf(0) }
+    var dragTileRowSpan by remember { mutableIntStateOf(2) }
+    var previewTargetRow by remember { mutableIntStateOf(0) }
+    var previewTargetCol by remember { mutableIntStateOf(0) }
+    var hoverFolderCandidateId by remember { mutableStateOf<String?>(null) }
     var hoverFolderTargetId by remember { mutableStateOf<String?>(null) }
     var pullDownPx by remember { mutableFloatStateOf(0f) }
     var pullTriggered by remember { mutableStateOf(false) }
     var measuredFolderTrayHeightPx by remember(expandedFolderId) { mutableIntStateOf(0) }
+
+    val effectiveDragDeltaY = dragRawDeltaY + (scrollState.value - dragStartScrollY)
+
+    // Delay folder-merge confirmation slightly so passing across a tile while reordering never creates an accidental folder
+    LaunchedEffect(draggingTileId, hoverFolderCandidateId) {
+        val candidate = hoverFolderCandidateId
+        if (draggingTileId == null || candidate == null) {
+            hoverFolderTargetId = null
+            return@LaunchedEffect
+        }
+        delay(220L)
+        if (draggingTileId != null && hoverFolderCandidateId == candidate) {
+            hoverFolderTargetId = candidate
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     val maskTrackers = remember { MaskTrackers() }
     val tileCutouts = remember { mutableStateMapOf<String, TileCutoutEntry>() }
@@ -314,22 +349,22 @@ fun StartScreen(
                     val gridWidth = maskTrackers.gridWidth.floatValue
                     val isRtl = layoutDirection == LayoutDirection.Rtl
                     val activeDragId = draggingTileId
-                    val dX = dragDeltaX
-                    val dY = dragDeltaY
+                    val dX = dragRawDeltaX
+                    val dY = effectiveDragDeltaY
 
                     tileCutouts.values.forEach { cutout ->
                         val isDragged = activeDragId == cutout.id
                         val rawOffset = if (isDragged) {
                             IntOffset(
-                                x = cutout.baseOffsetX + dX.roundToInt(),
-                                y = cutout.baseOffsetY + dY.roundToInt()
+                                x = dragStartOriginX + dX.roundToInt(),
+                                y = dragStartOriginY + dY.roundToInt()
                             )
                         } else {
                             cutout.animatedOffset.value
                         }
                         val cutoutW = cutout.animatedWidthPx.value
                         val cutoutH = cutout.animatedHeightPx.value
-                        val tileScale = if (isDragged) 1.03f else cutout.animatedScale.value
+                        val tileScale = if (isDragged) 1.06f else cutout.animatedScale.value
                         val rawX = if (isRtl && gridWidth > 0f) {
                             gridWidth - rawOffset.x - cutoutW
                         } else {
@@ -413,18 +448,70 @@ fun StartScreen(
             }
             val expandedFolderAfterRow = expandedFolder?.let { it.row + it.size.rowSpan } ?: Int.MAX_VALUE
 
-            // Auto-scroll when dragging near top or bottom viewport edge
-            LaunchedEffect(draggingTileId, dragDeltaY) {
+            // Live preview reflow while reordering (holds original order steady when locked onto a folder-merge target)
+            val displayTiles = remember(
+                tiles,
+                draggingTileId,
+                previewTargetRow,
+                previewTargetCol,
+                hoverFolderTargetId,
+                unitColumns
+            ) {
+                val activeId = draggingTileId
+                if (activeId == null || hoverFolderTargetId != null) {
+                    tiles
+                } else {
+                    TilePackingEngine.moveAndReflow(
+                        items = tiles,
+                        draggedId = activeId,
+                        targetRow = previewTargetRow,
+                        targetCol = previewTargetCol,
+                        unitColumns = unitColumns
+                    )
+                }
+            }
+            val displayTileById = remember(displayTiles) { displayTiles.associateBy { it.id } }
+            val draggedPreviewTile = remember(displayTileById, draggingTileId) {
+                draggingTileId?.let { displayTileById[it] }
+            }
+
+            // Finger-locked auto-scroll when dragging near top or bottom viewport edge
+            val latestDragRawDeltaY by rememberUpdatedState(dragRawDeltaY)
+            val latestDragStartOriginY by rememberUpdatedState(dragStartOriginY)
+            val latestDragStartScrollY by rememberUpdatedState(dragStartScrollY)
+            val latestDragTileRowSpan by rememberUpdatedState(dragTileRowSpan)
+            val latestStridePx by rememberUpdatedState(stridePx)
+            val latestViewportHeightPx by rememberUpdatedState(viewportHeightPx)
+            val latestCellPx by rememberUpdatedState(cellPx)
+            val latestUnitColumns by rememberUpdatedState(unitColumns)
+            val latestTiles by rememberUpdatedState(tiles)
+            val latestPreviewTargetRow by rememberUpdatedState(previewTargetRow)
+            val latestPreviewTargetCol by rememberUpdatedState(previewTargetCol)
+            val latestIsEditMode by rememberUpdatedState(isEditMode)
+            val latestSelectedTileId by rememberUpdatedState(selectedTileId)
+            val latestOnEnterEditMode by rememberUpdatedState(onEnterEditMode)
+            val latestOnMoveTile by rememberUpdatedState(onMoveTile)
+            val latestOnDropIntoFolder by rememberUpdatedState(onDropIntoFolder)
+            val latestHoverFolderTargetId by rememberUpdatedState(hoverFolderTargetId)
+
+            val autoScrollEdgePx = with(density) { 88.dp.toPx() }
+            LaunchedEffect(draggingTileId) {
                 val activeId = draggingTileId ?: return@LaunchedEffect
-                val activeTile = tiles.find { it.id == activeId } ?: return@LaunchedEffect
                 while (draggingTileId == activeId) {
-                    val tileTopInViewport = activeTile.row * stridePx + dragDeltaY - scrollState.value
+                    val liveDeltaY = latestDragRawDeltaY + (scrollState.value - latestDragStartScrollY)
+                    val tileHeightPx = latestDragTileRowSpan * latestStridePx
+                    val tileTopInViewport = latestDragStartOriginY + liveDeltaY - scrollState.value
+                    val tileBottomInViewport = tileTopInViewport + tileHeightPx
                     when {
-                        tileTopInViewport < 100f && scrollState.value > 0 -> {
-                            scrollState.scrollTo((scrollState.value - 24).coerceAtLeast(0))
+                        tileTopInViewport < autoScrollEdgePx && scrollState.value > 0 -> {
+                            val intensity = ((autoScrollEdgePx - tileTopInViewport) / autoScrollEdgePx).coerceIn(0.25f, 1f)
+                            val step = (26f * intensity).roundToInt().coerceAtLeast(4)
+                            scrollState.scrollTo((scrollState.value - step).coerceAtLeast(0))
                         }
-                        tileTopInViewport > viewportHeightPx - 200f && scrollState.value < scrollState.maxValue -> {
-                            scrollState.scrollTo((scrollState.value + 24).coerceAtMost(scrollState.maxValue))
+                        tileBottomInViewport > latestViewportHeightPx - autoScrollEdgePx && scrollState.value < scrollState.maxValue -> {
+                            val intensity = ((tileBottomInViewport - (latestViewportHeightPx - autoScrollEdgePx)) / autoScrollEdgePx).coerceIn(0.25f, 1f)
+                            val step = (26f * intensity).roundToInt().coerceAtLeast(4)
+                            scrollState.scrollTo((scrollState.value + step).coerceAtMost(scrollState.maxValue))
                         }
                     }
                     delay(16L)
@@ -465,9 +552,10 @@ fun StartScreen(
             ) {
                 Spacer(Modifier.height(6.dp))
 
+                val displayedRows = TilePackingEngine.totalRows(displayTiles).coerceAtLeast(totalRows)
                 // Tile grid canvas with precomputed exact coordinates
                 val canvasHeightDp = with(density) {
-                    (totalRows * stridePx + folderExtraHeightPx + 12f).toDp()
+                    (displayedRows * stridePx + folderExtraHeightPx + 24f).toDp()
                 }
 
                 Box(
@@ -490,14 +578,51 @@ fun StartScreen(
                         )
                     }
 
+                    // Crisp target drop slot outline showing exactly where the dragged tile will land
+                    if (draggingTileId != null && draggedPreviewTile != null && hoverFolderTargetId == null) {
+                        val slotW = with(density) {
+                            (cellPx * draggedPreviewTile.size.colSpan + gutterPx * (draggedPreviewTile.size.colSpan - 1)).toDp()
+                        }
+                        val slotH = with(density) {
+                            (cellPx * draggedPreviewTile.size.rowSpan + gutterPx * (draggedPreviewTile.size.rowSpan - 1)).toDp()
+                        }
+                        val slotShiftY = if (expandedFolder != null && draggedPreviewTile.row >= expandedFolderAfterRow) {
+                            folderExtraHeightPx.roundToInt()
+                        } else {
+                            0
+                        }
+                        val slotTargetOffset = IntOffset(
+                            x = (draggedPreviewTile.col * stridePx).roundToInt(),
+                            y = (draggedPreviewTile.row * stridePx).roundToInt() + slotShiftY
+                        )
+                        val animatedSlotOffset by animateIntOffsetAsState(
+                            targetValue = slotTargetOffset,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "dropSlotOffset"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .offset { animatedSlotOffset }
+                                .size(width = slotW, height = slotH)
+                                .background(accentColor.copy(alpha = 0.22f), RectangleShape)
+                                .border(2.dp, accentColor, RectangleShape)
+                                .zIndex(0f)
+                                .testTag("drag_drop_slot_indicator")
+                        )
+                    }
+
                     tiles.forEach { tile ->
                         key(tile.id) {
                             val isDragging = draggingTileId == tile.id
                             val isSelected = selectedTileId == tile.id
                             val isDropTarget = hoverFolderTargetId == tile.id
+                            val layoutTile = displayTileById[tile.id] ?: tile
 
-                            val targetTileWidthPx = cellPx * tile.size.colSpan + gutterPx * (tile.size.colSpan - 1)
-                            val targetTileHeightPx = cellPx * tile.size.rowSpan + gutterPx * (tile.size.rowSpan - 1)
+                            val targetTileWidthPx = cellPx * layoutTile.size.colSpan + gutterPx * (layoutTile.size.colSpan - 1)
+                            val targetTileHeightPx = cellPx * layoutTile.size.rowSpan + gutterPx * (layoutTile.size.rowSpan - 1)
 
                             val animatedWidthPxState = animateFloatAsState(
                                 targetValue = targetTileWidthPx,
@@ -512,7 +637,7 @@ fun StartScreen(
                             val animatedCutoutScaleState = animateFloatAsState(
                                 targetValue = when {
                                     isDropTarget -> 1.05f
-                                    isDragging -> 1.03f
+                                    isDragging -> 1.06f
                                     isEditMode && isSelected -> 1.0f
                                     isEditMode -> 0.90f
                                     else -> 1f
@@ -524,14 +649,14 @@ fun StartScreen(
                             val animatedWidthDp = with(density) { animatedWidthPxState.value.toDp() }
                             val animatedHeightDp = with(density) { animatedHeightPxState.value.toDp() }
 
-                            val shiftDownForFolderPx = if (expandedFolder != null && tile.row >= expandedFolderAfterRow) {
+                            val shiftDownForFolderPx = if (expandedFolder != null && layoutTile.row >= expandedFolderAfterRow) {
                                 folderExtraHeightPx.roundToInt()
                             } else {
                                 0
                             }
 
-                            val baseOffsetX = (tile.col * stridePx).roundToInt()
-                            val baseOffsetY = (tile.row * stridePx).roundToInt() + shiftDownForFolderPx
+                            val baseOffsetX = (layoutTile.col * stridePx).roundToInt()
+                            val baseOffsetY = (layoutTile.row * stridePx).roundToInt() + shiftDownForFolderPx
 
                             val animatedOffsetState = animateIntOffsetAsState(
                                 targetValue = IntOffset(baseOffsetX, baseOffsetY),
@@ -562,8 +687,8 @@ fun StartScreen(
 
                             val finalOffset = if (isDragging) {
                                 IntOffset(
-                                    x = baseOffsetX + dragDeltaX.roundToInt(),
-                                    y = baseOffsetY + dragDeltaY.roundToInt()
+                                    x = dragStartOriginX + dragRawDeltaX.roundToInt(),
+                                    y = dragStartOriginY + effectiveDragDeltaY.roundToInt()
                                 )
                             } else {
                                 animatedOffset
@@ -611,64 +736,150 @@ fun StartScreen(
                                             else -> 1f
                                         }
                                     )
-                                    .pointerInput(tile.id, tiles, stridePx, unitColumns) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onEnterEditMode(tile.id)
-                                                draggingTileId = tile.id
-                                                dragDeltaX = 0f
-                                                dragDeltaY = 0f
-                                                hoverFolderTargetId = null
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragDeltaX += dragAmount.x
-                                                dragDeltaY += dragAmount.y
+                                    .pointerInput(tile.id) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val immediate = latestIsEditMode && latestSelectedTileId == tile.id
+                                            val initialDragChange = if (immediate) {
+                                                awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                                                    change.consume()
+                                                }
+                                            } else {
+                                                awaitLongPressOrCancellation(down.id)
+                                            } ?: return@awaitEachGesture
 
-                                                // Detect hover over another tile center for folder creation
-                                                val centerX = baseOffsetX + dragDeltaX + (tile.size.colSpan * stridePx) / 2f
-                                                val centerY = baseOffsetY + dragDeltaY + (tile.size.rowSpan * stridePx) / 2f
+                                            val currentTile = latestTiles.firstOrNull { it.id == tile.id }
+                                                ?: return@awaitEachGesture
+                                            val startStride = latestStridePx
+                                            val startOriginX = (currentTile.col * startStride).roundToInt()
+                                            val startOriginY = (currentTile.row * startStride).roundToInt()
+                                            val startScroll = scrollState.value
 
-                                                val candidate = if (!tile.isFolder) {
-                                                    tiles.firstOrNull { other ->
-                                                        if (other.id == tile.id) return@firstOrNull false
-                                                        val ox = other.col * stridePx + (other.size.colSpan * stridePx) / 2f
-                                                        val oy = other.row * stridePx + (other.size.rowSpan * stridePx) / 2f
-                                                        abs(centerX - ox) < cellPx * 0.55f && abs(centerY - oy) < cellPx * 0.55f
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            latestOnEnterEditMode(currentTile.id)
+
+                                            draggingTileId = currentTile.id
+                                            dragStartScrollY = startScroll
+                                            dragStartOriginX = startOriginX
+                                            dragStartOriginY = startOriginY
+                                            dragStartRow = currentTile.row
+                                            dragStartCol = currentTile.col
+                                            dragTileRowSpan = currentTile.size.rowSpan
+                                            dragRawDeltaX = 0f
+                                            dragRawDeltaY = 0f
+                                            previewTargetRow = currentTile.row
+                                            previewTargetCol = currentTile.col
+                                            hoverFolderCandidateId = null
+                                            hoverFolderTargetId = null
+
+                                            val isRtlGrid = layoutDirection == LayoutDirection.Rtl
+                                            val maxColSpan = currentTile.size.colSpan.coerceAtMost(latestUnitColumns)
+                                            val maxValidCol = (latestUnitColumns - maxColSpan).coerceAtLeast(0)
+
+                                            fun updateDragPosition(deltaX: Float, deltaY: Float) {
+                                                val s = latestStridePx
+                                                val c = latestCellPx
+                                                val uCols = latestUnitColumns
+                                                dragRawDeltaX += if (isRtlGrid) -deltaX else deltaX
+                                                dragRawDeltaY += deltaY
+
+                                                val effDeltaY = dragRawDeltaY + (scrollState.value - startScroll)
+                                                val draggedW = currentTile.size.colSpan * s
+                                                val draggedH = currentTile.size.rowSpan * s
+                                                val centerX = startOriginX + dragRawDeltaX + draggedW / 2f
+                                                val centerY = startOriginY + effDeltaY + draggedH / 2f
+
+                                                // Folder merge only triggers when held squarely inside another tile's inner core
+                                                val candidate = if (!currentTile.isFolder) {
+                                                    latestTiles.firstOrNull { other ->
+                                                        if (other.id == currentTile.id) return@firstOrNull false
+                                                        val ow = other.size.colSpan * s
+                                                        val oh = other.size.rowSpan * s
+                                                        val ox = other.col * s + ow / 2f
+                                                        val oy = other.row * s + oh / 2f
+                                                        abs(centerX - ox) < (ow * 0.28f).coerceAtLeast(c * 0.24f) &&
+                                                            abs(centerY - oy) < (oh * 0.28f).coerceAtLeast(c * 0.24f)
                                                     }
                                                 } else {
                                                     null
                                                 }
-                                                hoverFolderTargetId = candidate?.id
-                                            },
-                                            onDragEnd = {
-                                                val folderTarget = hoverFolderTargetId
-                                                if (folderTarget != null && !tile.isFolder) {
-                                                    onDropIntoFolder(tile.id, folderTarget)
-                                                } else {
-                                                    val targetCol = ((baseOffsetX + dragDeltaX) / stridePx).roundToInt()
-                                                        .coerceIn(0, unitColumns - 1)
-                                                    val targetRow = ((baseOffsetY + dragDeltaY) / stridePx).roundToInt()
-                                                        .coerceAtLeast(0)
-                                                    if (targetCol != tile.col || targetRow != tile.row) {
-                                                        onMoveTile(tile.id, targetRow, targetCol)
+                                                hoverFolderCandidateId = candidate?.id
+
+                                                val nextCol = ((startOriginX + dragRawDeltaX) / s).roundToInt()
+                                                    .coerceIn(0, maxValidCol.coerceAtMost((uCols - 1).coerceAtLeast(0)))
+                                                val nextRow = ((startOriginY + effDeltaY) / s).roundToInt()
+                                                    .coerceAtLeast(0)
+
+                                                if (nextCol != previewTargetCol || nextRow != previewTargetRow) {
+                                                    previewTargetCol = nextCol
+                                                    previewTargetRow = nextRow
+                                                    if (candidate == null) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     }
                                                 }
-                                                draggingTileId = null
-                                                dragDeltaX = 0f
-                                                dragDeltaY = 0f
-                                                hoverFolderTargetId = null
-                                            },
-                                            onDragCancel = {
-                                                draggingTileId = null
-                                                dragDeltaX = 0f
-                                                dragDeltaY = 0f
-                                                hoverFolderTargetId = null
                                             }
-                                        )
+
+                                            // Apply initial pointer movement when starting immediate drag past slop
+                                            if (immediate) {
+                                                val initialDelta = initialDragChange.positionChange()
+                                                updateDragPosition(initialDelta.x, initialDelta.y)
+                                            }
+
+                                            val completed = drag(initialDragChange.id) { change ->
+                                                val delta = change.positionChange()
+                                                change.consume()
+                                                updateDragPosition(delta.x, delta.y)
+                                            }
+
+                                            if (completed) {
+                                                val folderTarget = latestHoverFolderTargetId
+                                                if (folderTarget != null && !currentTile.isFolder) {
+                                                    latestOnDropIntoFolder(currentTile.id, folderTarget)
+                                                } else {
+                                                    val finalRow = latestPreviewTargetRow
+                                                    val finalCol = latestPreviewTargetCol
+                                                    if (finalCol != dragStartCol || finalRow != dragStartRow) {
+                                                        latestOnMoveTile(currentTile.id, finalRow, finalCol)
+                                                    }
+                                                }
+                                            }
+
+                                            draggingTileId = null
+                                            dragRawDeltaX = 0f
+                                            dragRawDeltaY = 0f
+                                            hoverFolderCandidateId = null
+                                            hoverFolderTargetId = null
+                                        }
                                     }
                             )
+
+                            // Clear visual folder-merge badge when hovering steadily over another tile's center
+                            if (isDropTarget) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset { finalOffset }
+                                        .size(width = animatedWidthDp, height = animatedHeightDp)
+                                        .background(accentColor.copy(alpha = 0.55f), RectangleShape)
+                                        .border(2.5.dp, Color.White, RectangleShape)
+                                        .zIndex(25f),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .background(accentColor, RectangleShape)
+                                            .border(1.5.dp, Color.White, RectangleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CreateNewFolder,
+                                            contentDescription = stringResource(R.string.drop_to_group_cd),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
 
                             // Windows 10 Mobile floating corner controls positioned as an unclipped padded
                             // sibling above all tiles so the full 48.dp touch targets always hit reliably.
@@ -736,55 +947,103 @@ fun StartScreen(
             }
             }
 
-            // Authentic Windows 10 Mobile "All apps ->" trigger aligned at bottom-end beneath the tile grid
+            // Authentic Windows 10 Mobile bottom bar slot: swaps smoothly between "All apps ->"
+            // and the Edit Mode Done/hint bar with zero vertical jump of the tile grid.
             val isRtl = layoutDirection == LayoutDirection.Rtl
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
+            if (isEditMode) {
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = onOpenAllApps)
-                        .padding(horizontal = 6.dp)
-                        .testTag("start_all_apps_button"),
+                        .background(Color.Black.copy(alpha = 0.72f), RectangleShape)
+                        .padding(start = 12.dp, end = 6.dp)
+                        .testTag("edit_mode_bar"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.all_apps),
-                        color = headerFg.copy(alpha = 0.92f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Light
+                        text = stringResource(R.string.edit_mode_bar_hint),
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    // Hairline Windows 10 Mobile right chevron/arrow (mirrors cleanly in RTL)
-                    Canvas(
+                    Row(
                         modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { scaleX = if (isRtl) -1f else 1f }
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = onExitEditMode)
+                            .background(accentColor, RectangleShape)
+                            .padding(horizontal = 14.dp)
+                            .testTag("edit_mode_done_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val strokeW = 1.4.dp.toPx()
-                        val cy = size.height / 2f
-                        drawLine(
-                            color = headerFg.copy(alpha = 0.92f),
-                            start = Offset(1.dp.toPx(), cy),
-                            end = Offset(size.width - 1.5.dp.toPx(), cy),
-                            strokeWidth = strokeW,
-                            cap = StrokeCap.Round
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
-                        val headPath = Path().apply {
-                            moveTo(size.width - 6.dp.toPx(), cy - 4.8.dp.toPx())
-                            lineTo(size.width - 1.2.dp.toPx(), cy)
-                            lineTo(size.width - 6.dp.toPx(), cy + 4.8.dp.toPx())
+                        Text(
+                            text = stringResource(R.string.edit_mode_done),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = onOpenAllApps)
+                            .padding(horizontal = 6.dp)
+                            .testTag("start_all_apps_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.all_apps),
+                            color = headerFg.copy(alpha = 0.92f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                        // Hairline Windows 10 Mobile right chevron/arrow (mirrors cleanly in RTL)
+                        Canvas(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { scaleX = if (isRtl) -1f else 1f }
+                        ) {
+                            val strokeW = 1.4.dp.toPx()
+                            val cy = size.height / 2f
+                            drawLine(
+                                color = headerFg.copy(alpha = 0.92f),
+                                start = Offset(1.dp.toPx(), cy),
+                                end = Offset(size.width - 1.5.dp.toPx(), cy),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                            val headPath = Path().apply {
+                                moveTo(size.width - 6.dp.toPx(), cy - 4.8.dp.toPx())
+                                lineTo(size.width - 1.2.dp.toPx(), cy)
+                                lineTo(size.width - 6.dp.toPx(), cy + 4.8.dp.toPx())
+                            }
+                            drawPath(
+                                path = headPath,
+                                color = headerFg.copy(alpha = 0.92f),
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
                         }
-                        drawPath(
-                            path = headPath,
-                            color = headerFg.copy(alpha = 0.92f),
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
                     }
                 }
             }

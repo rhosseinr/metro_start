@@ -25,6 +25,7 @@ import com.example.domain.engine.LiveTileScheduler
 import com.example.domain.model.AppEntry
 import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.FolderPreviewStyle
+import com.example.domain.model.IconPackInfo
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
 import com.example.domain.model.NotificationGroup
@@ -64,6 +65,7 @@ data class LauncherUiState(
     val recentlyAddedApps: List<AppEntry> = emptyList(),
     val groupedApps: GroupedAppList = GroupedAppList(emptyList(), emptyList()),
     val filteredApps: List<AppEntry> = emptyList(),
+    val pinnedAppKeys: Set<String> = emptySet(),
     val searchQuery: String = "",
     val settings: LauncherSettings = LauncherSettings(),
     val livePayloads: Map<String, LiveTilePayload> = emptyMap(),
@@ -90,7 +92,8 @@ data class LauncherUiState(
     val isLocationServiceEnabled: Boolean = false,
     val isRefreshingWeather: Boolean = false,
     val citySearchResults: List<CitySearchResult> = emptyList(),
-    val isSearchingCities: Boolean = false
+    val isSearchingCities: Boolean = false,
+    val installedIconPacks: List<IconPackInfo> = emptyList()
 )
 
 private data class LocalInteractionState(
@@ -112,7 +115,8 @@ private data class LocalInteractionState(
     val isLocationServiceEnabled: Boolean = false,
     val isRefreshingWeather: Boolean = false,
     val citySearchResults: List<CitySearchResult> = emptyList(),
-    val isSearchingCities: Boolean = false
+    val isSearchingCities: Boolean = false,
+    val installedIconPacks: List<IconPackInfo> = emptyList()
 )
 
 @HiltViewModel
@@ -182,12 +186,33 @@ class LauncherViewModel @Inject constructor(
             local.activeOverlay
         }
 
+        val pinnedKeys = buildSet {
+            core.tiles.forEach { tile ->
+                val candidates = if (tile.isFolder) tile.folderChildren else listOf(tile)
+                candidates.forEach { candidate ->
+                    if (!candidate.isFolder &&
+                        candidate.tileType != TileType.WEBSITE &&
+                        candidate.tileType != TileType.WIDGET &&
+                        candidate.packageName.isNotBlank() &&
+                        !candidate.packageName.startsWith("builtin.")
+                    ) {
+                        if (candidate.className.isNotBlank()) {
+                            add("${candidate.packageName}/${candidate.className}")
+                        } else {
+                            add("${candidate.packageName}/*")
+                        }
+                    }
+                }
+            }
+        }
+
         LauncherUiState(
             tiles = core.tiles,
             installedApps = core.apps,
             recentlyAddedApps = recentlyAdded,
             groupedApps = grouped,
             filteredApps = filtered,
+            pinnedAppKeys = pinnedKeys,
             searchQuery = local.searchQuery,
             settings = core.settings,
             livePayloads = core.payloads,
@@ -214,7 +239,8 @@ class LauncherViewModel @Inject constructor(
             isLocationServiceEnabled = local.isLocationServiceEnabled,
             isRefreshingWeather = local.isRefreshingWeather,
             citySearchResults = local.citySearchResults,
-            isSearchingCities = local.isSearchingCities
+            isSearchingCities = local.isSearchingCities,
+            installedIconPacks = local.installedIconPacks
         )
     }.stateIn(
         scope = viewModelScope,
@@ -231,6 +257,7 @@ class LauncherViewModel @Inject constructor(
             val apps = installedAppsRepository.apps.value
             startLayoutRepository.ensureDefaultLayoutSeeded(apps)
             refreshGooglePhotosStatusAndPrune()
+            refreshIconPacks()
             liveTileRepository.refreshWeatherNow()
         }
 
@@ -264,6 +291,7 @@ class LauncherViewModel @Inject constructor(
         liveTileScheduler.updateScreenState(true)
         liveTileScheduler.updatePowerSaveMode(isPowerSave)
         contactsRepository.refresh()
+        refreshIconPacks()
         localState.update {
             it.copy(
                 isLaunchingApp = false,
@@ -278,6 +306,39 @@ class LauncherViewModel @Inject constructor(
 
     fun onContactsPermissionUpdated() {
         contactsRepository.refresh()
+    }
+
+    fun refreshIconPacks(showFeedback: Boolean = false) {
+        viewModelScope.launch {
+            val packs = iconCache.discoverIconPacks()
+            localState.update { it.copy(installedIconPacks = packs) }
+            val currentPack = settingsStore.settingsFlow.first().iconPackPackage
+            if (!currentPack.isNullOrBlank() && !iconCache.isPackInstalled(currentPack)) {
+                settingsStore.update { it.copy(iconPackPackage = null) }
+                iconCache.clearAll()
+            }
+            if (showFeedback) {
+                if (packs.isEmpty()) {
+                    showBanner("No compatible icon packs found")
+                } else {
+                    showBanner("Found ${packs.size} icon pack(s)")
+                }
+            }
+        }
+    }
+
+    fun selectIconPack(packageName: String?) {
+        viewModelScope.launch {
+            val normalized = packageName?.takeIf { it.isNotBlank() }
+            settingsStore.update { it.copy(iconPackPackage = normalized) }
+            if (normalized == null) {
+                showBanner("Using system default icons")
+            } else {
+                val label = localState.value.installedIconPacks
+                    .firstOrNull { it.packageName == normalized }?.label ?: normalized
+                showBanner("Applied icon pack: $label")
+            }
+        }
     }
 
     fun openContactsApp() {
@@ -601,6 +662,17 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch {
             startLayoutRepository.pinApp(app)
             showBanner("Pinned ${app.label} to Start")
+        }
+    }
+
+    fun unpinAppFromStart(app: AppEntry) {
+        viewModelScope.launch {
+            startLayoutRepository.unpinApp(app)
+            val expanded = localState.value.expandedFolderId
+            if (expanded != null && uiState.value.tiles.none { it.id == expanded }) {
+                collapseFolder()
+            }
+            showBanner("Unpinned ${app.label} from Start")
         }
     }
 

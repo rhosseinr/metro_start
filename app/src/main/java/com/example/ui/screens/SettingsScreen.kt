@@ -62,8 +62,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.icon.TileIconCache
 import com.example.data.weather.CitySearchResult
 import com.example.data.weather.WeatherSnapshot
+import com.example.domain.model.AppEntry
+import com.example.domain.model.IconPackInfo
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.TileItem
 import com.example.domain.model.WallpaperMode
@@ -115,7 +118,12 @@ fun SettingsScreen(
     onDetectWeatherLocation: () -> Unit = {},
     onRefreshWeatherNow: () -> Unit = {},
     onSearchWeatherCities: (String) -> Unit = {},
-    onClearWeatherCitySearch: () -> Unit = {}
+    onClearWeatherCitySearch: () -> Unit = {},
+    installedIconPacks: List<IconPackInfo> = emptyList(),
+    sampleApps: List<AppEntry> = emptyList(),
+    iconCache: TileIconCache? = null,
+    onRefreshIconPacks: () -> Unit = {},
+    onSelectIconPack: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -303,6 +311,30 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
+            // Shared unified live Start preview pinned whenever browsing Personalization
+            val isPersonalizationView = when (val d = destination) {
+                is SettingsDestination.Category -> d.category == SettingsCategory.PERSONALIZATION
+                is SettingsDestination.Subcategory -> d.subcategory.category == SettingsCategory.PERSONALIZATION
+                SettingsDestination.Home -> false
+            }
+            if (isPersonalizationView) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    PersonalizationLivePreview(
+                        settings = settings,
+                        accent = accent,
+                        installedIconPacks = installedIconPacks,
+                        sampleApps = sampleApps,
+                        iconCache = iconCache
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
+
             // Hierarchical Drill-Down Animated Content
             AnimatedContent(
                 targetState = destination,
@@ -345,6 +377,8 @@ fun SettingsScreen(
                     is SettingsDestination.Category -> {
                         SettingsCategorySubList(
                             category = currentDest.category,
+                            settings = settings,
+                            installedIconPacks = installedIconPacks,
                             accent = accent,
                             onSelectSubcategory = { sub ->
                                 destination = SettingsDestination.Subcategory(sub, returnToHome = false)
@@ -434,7 +468,11 @@ fun SettingsScreen(
                                 onDetectWeatherLocation = onDetectWeatherLocation,
                                 onRefreshWeatherNow = onRefreshWeatherNow,
                                 onSearchWeatherCities = onSearchWeatherCities,
-                                onClearWeatherCitySearch = onClearWeatherCitySearch
+                                onClearWeatherCitySearch = onClearWeatherCitySearch,
+                                installedIconPacks = installedIconPacks,
+                                iconCache = iconCache,
+                                onRefreshIconPacks = onRefreshIconPacks,
+                                onSelectIconPack = onSelectIconPack
                             )
                             Spacer(Modifier.height(28.dp))
                         }
@@ -793,6 +831,8 @@ private fun SettingsHomeHub(
 @Composable
 private fun SettingsCategorySubList(
     category: SettingsCategory,
+    settings: LauncherSettings,
+    installedIconPacks: List<IconPackInfo>,
     accent: Color,
     onSelectSubcategory: (SettingsSubcategory) -> Unit
 ) {
@@ -802,48 +842,149 @@ private fun SettingsCategorySubList(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        category.subcategories().forEach { sub ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectSubcategory(sub) }
-                    .padding(vertical = 14.dp)
-                    .testTag("settings_subcategory_${sub.name.lowercase()}"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = sub.icon,
-                    contentDescription = sub.title,
-                    tint = accent,
-                    modifier = Modifier.size(24.dp)
+        if (category == SettingsCategory.PERSONALIZATION) {
+            val grouped = category.subcategories().groupBy { it.personalizationGroup }
+            PersonalizationGroup.entries.forEachIndexed { groupIdx, group ->
+                val items = grouped[group].orEmpty()
+                if (items.isNotEmpty()) {
+                    if (groupIdx > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text(
+                        text = group.title.uppercase(),
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                    items.forEach { sub ->
+                        SettingsSubcategoryRow(
+                            sub = sub,
+                            accent = accent,
+                            statusBadge = personalizationStatusBadge(sub, settings, installedIconPacks),
+                            showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
+                            onClick = { onSelectSubcategory(sub) }
+                        )
+                    }
+                }
+            }
+        } else {
+            category.subcategories().forEach { sub ->
+                SettingsSubcategoryRow(
+                    sub = sub,
+                    accent = accent,
+                    statusBadge = null,
+                    showColorSwatch = false,
+                    onClick = { onSelectSubcategory(sub) }
                 )
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = sub.title,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Normal
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = sub.description,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-                if (sub == SettingsSubcategory.COLORS_THEME) {
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .background(accent, RectangleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
-                    )
-                }
             }
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun SettingsSubcategoryRow(
+    sub: SettingsSubcategory,
+    accent: Color,
+    statusBadge: String?,
+    showColorSwatch: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp)
+            .testTag("settings_subcategory_${sub.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = sub.icon,
+            contentDescription = sub.title,
+            tint = accent,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = sub.title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.Normal
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sub.description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+            if (!statusBadge.isNullOrBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = statusBadge,
+                    color = accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (showColorSwatch) {
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .background(accent, RectangleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+            )
+        }
+    }
+}
+
+private fun personalizationStatusBadge(
+    sub: SettingsSubcategory,
+    settings: LauncherSettings,
+    installedIconPacks: List<IconPackInfo>
+): String = when (sub) {
+    SettingsSubcategory.BACKGROUND_GLASS -> {
+        val wp = when {
+            !settings.showBackgroundPicture || settings.wallpaperMode == WallpaperMode.NONE -> "None"
+            settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER -> "Android"
+            settings.wallpaperMode == WallpaperMode.BUILTIN_HERO -> "Hero"
+            settings.wallpaperMode == WallpaperMode.BUILTIN_AURORA -> "Aurora"
+            settings.wallpaperMode == WallpaperMode.BUILTIN_SUNSET -> "Sunset"
+            else -> "Custom"
+        }
+        if (settings.glassModeEnabled) "$wp · Blur ${(settings.glassIntensity * 100).toInt()}%" else wp
+    }
+    SettingsSubcategory.COLORS_THEME -> {
+        val themeLabel = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
+        val accentLabel = if (settings.useDynamicAccentColor) "Dynamic" else "Manual"
+        "$themeLabel · $accentLabel"
+    }
+    SettingsSubcategory.START_LAYOUT -> {
+        val cols = "${settings.mediumColumns} cols"
+        val opacity = if (settings.transparentTiles) "${(settings.tileOpacity * 100).toInt()}% opacity" else "Solid"
+        val labels = if (settings.hideLabelsOnSmallTiles) "No 1×1 labels" else "All labels"
+        "$cols · $opacity · $labels"
+    }
+    SettingsSubcategory.ICON_PACKS -> {
+        val packName = if (settings.iconPackPackage.isNullOrBlank()) {
+            "System"
+        } else {
+            installedIconPacks.firstOrNull { it.packageName == settings.iconPackPackage }?.label
+                ?: settings.iconPackPackage.substringAfterLast('.')
+        }
+        if (settings.monochromeIcons) "$packName · Mono (${settings.monochromeIconStyle.displayName})" else packName
+    }
+    SettingsSubcategory.ICON_SIZES -> {
+        "S ${(settings.smallTileIconScale * 100).toInt()}% · M ${(settings.mediumTileIconScale * 100).toInt()}% · W ${(settings.wideTileIconScale * 100).toInt()}% · L ${(settings.largeTileIconScale * 100).toInt()}%"
+    }
+    else -> ""
 }

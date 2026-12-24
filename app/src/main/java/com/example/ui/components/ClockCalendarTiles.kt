@@ -929,6 +929,7 @@ fun ClockLiveTileContent(
         val isVeryCompact = maxWidth < 52.dp || maxHeight < 52.dp
         val isWideCompact = maxWidth < 210.dp || maxHeight < 104.dp
 
+        val style = settings.clockTileStyle
         when (tile.size) {
             TileSize.SMALL -> ClockSmallDigitalFace(
                 payload = payload,
@@ -938,25 +939,252 @@ fun ClockLiveTileContent(
                 label = tile.label
             )
 
-            TileSize.MEDIUM -> ClockMediumDigitalFace(
-                payload = payload,
-                snap = snap,
-                isCompact = isCompact,
-                label = tile.label
-            )
+            TileSize.MEDIUM -> if (style == com.example.domain.model.ClockTileStyle.DUAL) {
+                ClockMediumDualFace(
+                    payload = payload,
+                    snap = snap,
+                    isCompact = isCompact
+                )
+            } else {
+                ClockMediumDigitalFace(
+                    payload = payload,
+                    snap = snap,
+                    isCompact = isCompact,
+                    label = tile.label
+                )
+            }
 
-            TileSize.WIDE -> ClockWideHybridFace(
-                payload = payload,
-                snap = snap,
-                tzLabel = tzLabel,
-                isCompact = isWideCompact
-            )
+            TileSize.WIDE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
+                ClockWideDigitalOnlyFace(
+                    payload = payload,
+                    snap = snap,
+                    tzLabel = tzLabel,
+                    isCompact = isWideCompact
+                )
+            } else {
+                ClockWideHybridFace(
+                    payload = payload,
+                    snap = snap,
+                    tzLabel = tzLabel,
+                    isCompact = isWideCompact
+                )
+            }
 
-            TileSize.LARGE -> ClockLargeDualFace(
-                payload = payload,
-                snap = snap,
-                tzLabel = tzLabel,
-                isCompact = isWideCompact
+            TileSize.LARGE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
+                ClockLargeDigitalOnlyFace(
+                    payload = payload,
+                    snap = snap,
+                    tzLabel = tzLabel,
+                    isCompact = isWideCompact
+                )
+            } else {
+                ClockLargeDualFace(
+                    payload = payload,
+                    snap = snap,
+                    tzLabel = tzLabel,
+                    isCompact = isWideCompact
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockMediumDualFace(
+    payload: LiveTilePayload,
+    snap: CalendarSnapshot,
+    isCompact: Boolean
+) {
+    val pad = if (isCompact) 6.dp else 9.dp
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(pad),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        PrecisionAnalogDial(
+            timestampMillis = payload.timestampMillis,
+            showMinuteTicks = !isCompact,
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = 2.dp)
+                .aspectRatio(1f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                text = payload.title,
+                color = Color.White,
+                style = TextStyle(
+                    fontSize = if (isCompact) 12.sp else 16.sp,
+                    lineHeight = if (isCompact) 13.sp else 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = TABULAR_NUMERALS
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = "${snap.weekdayShort.take(3)} ${snap.dayNumberText}",
+                color = Color.White.copy(alpha = 0.78f),
+                style = TextStyle(
+                    fontSize = if (isCompact) 7.5.sp else 9.5.sp,
+                    fontFeatureSettings = TABULAR_NUMERALS
+                ),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClockWideDigitalOnlyFace(
+    payload: LiveTilePayload,
+    snap: CalendarSnapshot,
+    tzLabel: String,
+    isCompact: Boolean
+) {
+    val pad = if (isCompact) 8.dp else 14.dp
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(pad),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isCompact) snap.weekdayShort else snap.weekdayFull,
+                color = Color.White.copy(alpha = 0.84f),
+                fontSize = if (isCompact) 9.5.sp else 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            Text(
+                text = tzLabel,
+                color = Color.White.copy(alpha = 0.65f),
+                style = TextStyle(
+                    fontSize = if (isCompact) 8.sp else 10.5.sp,
+                    fontFeatureSettings = TABULAR_NUMERALS
+                ),
+                maxLines = 1
+            )
+        }
+        Text(
+            text = payload.title,
+            color = Color.White,
+            style = TextStyle(
+                fontSize = if (isCompact) 30.sp else 54.sp,
+                lineHeight = if (isCompact) 31.sp else 54.sp,
+                fontWeight = FontWeight.Light,
+                fontFeatureSettings = TABULAR_NUMERALS,
+                letterSpacing = (-1.4).sp
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = payload.subtitle.ifBlank { snap.fullDateShort },
+            color = Color.White.copy(alpha = 0.86f),
+            style = TextStyle(
+                fontSize = if (isCompact) 9.sp else 12.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = TABULAR_NUMERALS
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ClockLargeDigitalOnlyFace(
+    payload: LiveTilePayload,
+    snap: CalendarSnapshot,
+    tzLabel: String,
+    isCompact: Boolean
+) {
+    val pad = if (isCompact) 10.dp else 16.dp
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(pad),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = snap.weekdayFull,
+                color = Color.White,
+                fontSize = if (isCompact) 12.sp else 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = tzLabel,
+                    color = Color.White.copy(alpha = 0.88f),
+                    style = TextStyle(
+                        fontSize = if (isCompact) 8.sp else 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = TABULAR_NUMERALS
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = payload.title,
+                color = Color.White,
+                style = TextStyle(
+                    fontSize = if (isCompact) 36.sp else 62.sp,
+                    lineHeight = if (isCompact) 38.sp else 64.sp,
+                    fontWeight = FontWeight.Thin,
+                    fontFeatureSettings = TABULAR_NUMERALS,
+                    letterSpacing = (-1.6).sp
+                ),
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .width(if (isCompact) 28.dp else 40.dp)
+                    .height(2.dp)
+                    .background(Color.White.copy(alpha = 0.5f))
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                text = payload.subtitle.ifBlank { snap.fullDateShort },
+                color = Color.White.copy(alpha = 0.86f),
+                style = TextStyle(
+                    fontSize = if (isCompact) 10.sp else 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = TABULAR_NUMERALS
+                ),
+                maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Default.Schedule,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
             )
         }
     }

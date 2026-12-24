@@ -90,6 +90,27 @@ class MetroLauncherEnginesTest {
     }
 
     @Test
+    fun `moveAndReflow swaps forward accurately when dragging earlier tile onto later slot`() {
+        val items = listOf(
+            tile("a", TileSize.MEDIUM, 0),
+            tile("b", TileSize.MEDIUM, 1),
+            tile("c", TileSize.MEDIUM, 2)
+        )
+        // Dragging "a" (0,0) onto "b" (0,2) should place it after "b" -> [b, a, c]
+        val ontoB = TilePackingEngine.moveAndReflow(items, draggedId = "a", targetRow = 0, targetCol = 2, unitColumns = 6)
+        assertEquals(listOf("b", "a", "c"), ontoB.map { it.id })
+
+        // Dragging "a" (0,0) onto "c" (0,4) should place it after "c" -> [b, c, a]
+        val ontoC = TilePackingEngine.moveAndReflow(items, draggedId = "a", targetRow = 0, targetCol = 4, unitColumns = 6)
+        assertEquals(listOf("b", "c", "a"), ontoC.map { it.id })
+        assertEquals(0 to 4, ontoC.last().row to ontoC.last().col)
+
+        // Dragging "c" (0,4) back onto "b" (0,2) should place it before "b" -> [a, c, b]
+        val backOntoB = TilePackingEngine.moveAndReflow(items, draggedId = "c", targetRow = 0, targetCol = 2, unitColumns = 6)
+        assertEquals(listOf("a", "c", "b"), backOntoB.map { it.id })
+    }
+
+    @Test
     fun `resizeAndReflow resizes tile and clamps folder sizes to Small or Medium`() {
         val items = listOf(
             tile("a", TileSize.SMALL, 0),
@@ -384,6 +405,73 @@ class MetroLauncherEnginesTest {
         assertEquals(
             LiveTileAnimationType.FLIP_3D,
             resolveEffectiveLiveTileAnimation(contactsTile, null, LiveTileEffectMode.FLIP_3D)
+        )
+    }
+
+    @Test
+    fun `LauncherSettings iconScaleFor returns per-size values clamped to safe range`() {
+        val settings = LauncherSettings(
+            smallTileIconScale = 0.4f,  // below 0.6f -> clamped
+            mediumTileIconScale = 1.15f,
+            wideTileIconScale = 0.85f,
+            largeTileIconScale = 1.8f   // above 1.4f -> clamped
+        )
+        assertEquals(0.6f, settings.iconScaleFor(TileSize.SMALL), 0.001f)
+        assertEquals(1.15f, settings.iconScaleFor(TileSize.MEDIUM), 0.001f)
+        assertEquals(0.85f, settings.iconScaleFor(TileSize.WIDE), 0.001f)
+        assertEquals(1.4f, settings.iconScaleFor(TileSize.LARGE), 0.001f)
+    }
+
+    @Test
+    fun `MonochromeGlyphRenderer math helpers behave predictably`() {
+        assertEquals(0f, com.example.data.icon.MonochromeGlyphRenderer.luminance(0, 0, 0), 0.001f)
+        assertEquals(1f, com.example.data.icon.MonochromeGlyphRenderer.luminance(255, 255, 255), 0.001f)
+        assertEquals(
+            0f,
+            com.example.data.icon.MonochromeGlyphRenderer.perceptualColorDistance(120, 45, 200, 120, 45, 200),
+            0.001f
+        )
+        assertTrue(
+            com.example.data.icon.MonochromeGlyphRenderer.perceptualColorDistance(0, 0, 0, 255, 255, 255) > 0.9f
+        )
+        assertEquals(0f, com.example.data.icon.MonochromeGlyphRenderer.smoothStep(0.2f, 0.8f, 0.1f), 0.001f)
+        assertEquals(0.5f, com.example.data.icon.MonochromeGlyphRenderer.smoothStep(0.2f, 0.8f, 0.5f), 0.001f)
+        assertEquals(1f, com.example.data.icon.MonochromeGlyphRenderer.smoothStep(0.2f, 0.8f, 0.9f), 0.001f)
+    }
+
+    @Test
+    fun `Personalization subcategories are all assigned to a group and CLOCK_TILE is searchable`() {
+        val personalizationSubs = com.example.ui.screens.SettingsCategory.PERSONALIZATION.subcategories()
+        assertEquals(5, personalizationSubs.size)
+        assertTrue(personalizationSubs.all { it.personalizationGroup != null })
+
+        assertEquals(com.example.domain.model.ClockTileStyle.FLIP_HYBRID, LauncherSettings().clockTileStyle)
+        assertTrue(
+            com.example.ui.screens.SettingsSubcategory.CLOCK_TILE in
+                com.example.ui.screens.SettingsSearchIndex.search("ساعت")
+        )
+    }
+
+    @Test
+    fun `formatBadgeCount formats positive and overflowing notification counts cleanly`() {
+        assertEquals("", com.example.ui.components.formatBadgeCount(0))
+        assertEquals("", com.example.ui.components.formatBadgeCount(-2))
+        assertEquals("1", com.example.ui.components.formatBadgeCount(1))
+        assertEquals("42", com.example.ui.components.formatBadgeCount(42))
+        assertEquals("99", com.example.ui.components.formatBadgeCount(99))
+        assertEquals("99+", com.example.ui.components.formatBadgeCount(100))
+
+        val msgTile = tile("msg", TileSize.MEDIUM)
+        val notifPayload = LiveTilePayload(
+            key = "pkg.msg",
+            title = "Ali",
+            body = "Salam!",
+            badgeCount = 3,
+            animationType = LiveTileAnimationType.FLIP_3D
+        )
+        assertEquals(
+            LiveTileAnimationType.FLIP_3D,
+            resolveEffectiveLiveTileAnimation(msgTile, notifPayload, LiveTileEffectMode.WINDOWS_MIXED)
         )
     }
 }

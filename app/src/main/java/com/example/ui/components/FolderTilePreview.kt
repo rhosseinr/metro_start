@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.icon.IconRenderConfig
 import com.example.data.icon.TileIconCache
 import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.TileItem
@@ -54,8 +55,14 @@ fun FolderTilePreviewContent(
     modifier: Modifier = Modifier,
     previewStyleOverride: FolderPreviewStyle? = null,
     useChildColorsOverride: Boolean? = null,
-    labelOverride: String? = null
+    labelOverride: String? = null,
+    iconRenderConfig: IconRenderConfig? = null,
+    iconSizeScale: Float = 1.0f
 ) {
+    val effectiveIconConfig = iconRenderConfig ?: remember(monochromeIcons) {
+        IconRenderConfig(monochrome = monochromeIcons)
+    }
+    val safeIconScale = (iconSizeScale * 0.5f + 0.5f).coerceIn(0.75f, 1.25f)
     val style = previewStyleOverride ?: tile.folderPreviewStyle
     val useChildColors = useChildColorsOverride ?: tile.folderPreviewUseChildColors
     val displayLabel = labelOverride ?: tile.label
@@ -98,15 +105,16 @@ fun FolderTilePreviewContent(
                         else -> 3.dp
                     },
                     iconSize = when {
-                        isSmall && isVeryCompact -> 9.dp
-                        isSmall -> 11.dp
-                        isCompact -> 14.dp
-                        else -> 18.dp
-                    },
+                        isSmall && isVeryCompact -> 11.dp
+                        isSmall -> 14.dp
+                        isCompact -> 18.dp
+                        else -> 24.dp
+                    } * safeIconScale,
                     useChildColors = useChildColors,
                     accentColorHex = accentColorHex,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
+                    iconRenderConfig = effectiveIconConfig,
                     modifier = contentModifier
                 )
 
@@ -116,15 +124,16 @@ fun FolderTilePreviewContent(
                     cols = 3,
                     spacing = if (isSmall || isCompact) 1.5.dp else 2.dp,
                     iconSize = when {
-                        isSmall && isVeryCompact -> 6.5.dp
-                        isSmall -> 8.dp
-                        isCompact -> 9.5.dp
-                        else -> 12.dp
-                    },
+                        isSmall && isVeryCompact -> 8.dp
+                        isSmall -> 10.dp
+                        isCompact -> 12.dp
+                        else -> 16.dp
+                    } * safeIconScale,
                     useChildColors = useChildColors,
                     accentColorHex = accentColorHex,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
+                    iconRenderConfig = effectiveIconConfig,
                     modifier = contentModifier
                 )
 
@@ -134,10 +143,12 @@ fun FolderTilePreviewContent(
                     isSmall = isSmall,
                     isCompact = isCompact,
                     isVeryCompact = isVeryCompact,
+                    iconSizeScale = safeIconScale,
                     useChildColors = useChildColors,
                     accentColorHex = accentColorHex,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
+                    iconRenderConfig = effectiveIconConfig,
                     modifier = contentModifier
                 )
 
@@ -146,10 +157,12 @@ fun FolderTilePreviewContent(
                     spacing = if (isSmall || isCompact) 1.5.dp else 2.5.dp,
                     isSmall = isSmall,
                     isCompact = isCompact,
+                    iconSizeScale = safeIconScale,
                     useChildColors = useChildColors,
                     accentColorHex = accentColorHex,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
+                    iconRenderConfig = effectiveIconConfig,
                     modifier = contentModifier
                 )
 
@@ -158,10 +171,12 @@ fun FolderTilePreviewContent(
                     isSmall = isSmall,
                     isCompact = isCompact,
                     isVeryCompact = isVeryCompact,
+                    iconSizeScale = safeIconScale,
                     useChildColors = useChildColors,
                     accentColorHex = accentColorHex,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
+                    iconRenderConfig = effectiveIconConfig,
                     modifier = contentModifier
                 )
             }
@@ -188,6 +203,7 @@ private fun FolderPreviewGrid(
     accentColorHex: Long,
     monochromeIcons: Boolean,
     iconCache: TileIconCache?,
+    iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -222,7 +238,7 @@ private fun FolderPreviewGrid(
                         if (child != null) {
                             FolderMiniIcon(
                                 child = child,
-                                monochrome = monochromeIcons,
+                                config = iconRenderConfig,
                                 iconCache = iconCache,
                                 size = iconSize,
                                 tint = contentTintForCell(child, useChildColors)
@@ -242,10 +258,12 @@ private fun FolderPreviewHeroSplit(
     isSmall: Boolean,
     isCompact: Boolean,
     isVeryCompact: Boolean,
+    iconSizeScale: Float,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
     iconCache: TileIconCache?,
+    iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
     val lead = children.getOrNull(0)
@@ -266,14 +284,14 @@ private fun FolderPreviewHeroSplit(
             if (lead != null) {
                 FolderMiniIcon(
                     child = lead,
-                    monochrome = monochromeIcons,
+                    config = iconRenderConfig,
                     iconCache = iconCache,
                     size = when {
-                        isSmall && isVeryCompact -> 13.dp
-                        isSmall -> 16.dp
-                        isCompact -> 21.dp
-                        else -> 28.dp
-                    },
+                        isSmall && isVeryCompact -> 16.dp
+                        isSmall -> 20.dp
+                        isCompact -> 26.dp
+                        else -> 36.dp
+                    } * iconSizeScale,
                     tint = contentTintForCell(lead, useChildColors)
                 )
             }
@@ -295,14 +313,14 @@ private fun FolderPreviewHeroSplit(
                     if (child != null) {
                         FolderMiniIcon(
                             child = child,
-                            monochrome = monochromeIcons,
+                            config = iconRenderConfig,
                             iconCache = iconCache,
                             size = when {
-                                isSmall && isVeryCompact -> 8.dp
-                                isSmall -> 10.dp
-                                isCompact -> 12.5.dp
-                                else -> 16.dp
-                            },
+                                isSmall && isVeryCompact -> 10.dp
+                                isSmall -> 12.dp
+                                isCompact -> 16.dp
+                                else -> 22.dp
+                            } * iconSizeScale,
                             tint = contentTintForCell(child, useChildColors)
                         )
                     }
@@ -318,10 +336,12 @@ private fun FolderPreviewListStack(
     spacing: Dp,
     isSmall: Boolean,
     isCompact: Boolean,
+    iconSizeScale: Float,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
     iconCache: TileIconCache?,
+    iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -343,13 +363,13 @@ private fun FolderPreviewListStack(
                 if (child != null) {
                     FolderMiniIcon(
                         child = child,
-                        monochrome = monochromeIcons,
+                        config = iconRenderConfig,
                         iconCache = iconCache,
                         size = when {
-                            isSmall -> 8.dp
-                            isCompact -> 10.dp
-                            else -> 13.dp
-                        },
+                            isSmall -> 10.dp
+                            isCompact -> 13.dp
+                            else -> 17.dp
+                        } * iconSizeScale,
                         tint = tint
                     )
                     if (!isSmall) {
@@ -376,10 +396,12 @@ private fun FolderPreviewSingleIcon(
     isSmall: Boolean,
     isCompact: Boolean,
     isVeryCompact: Boolean,
+    iconSizeScale: Float,
     useChildColors: Boolean,
     accentColorHex: Long,
     monochromeIcons: Boolean,
     iconCache: TileIconCache?,
+    iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
     val lead = children.firstOrNull()
@@ -398,14 +420,14 @@ private fun FolderPreviewSingleIcon(
         if (lead != null) {
             FolderMiniIcon(
                 child = lead,
-                monochrome = monochromeIcons,
+                config = iconRenderConfig,
                 iconCache = iconCache,
                 size = when {
-                    isSmall && isVeryCompact -> 16.dp
-                    isSmall -> 20.dp
-                    isCompact -> 26.dp
-                    else -> 34.dp
-                },
+                    isSmall && isVeryCompact -> 22.dp
+                    isSmall -> 28.dp
+                    isCompact -> 36.dp
+                    else -> 48.dp
+                } * iconSizeScale,
                 tint = tint,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -427,24 +449,24 @@ private fun FolderPreviewSingleIcon(
 @Composable
 private fun FolderMiniIcon(
     child: TileItem,
-    monochrome: Boolean,
+    config: IconRenderConfig,
     iconCache: TileIconCache?,
     size: Dp,
     tint: Color,
     modifier: Modifier = Modifier
 ) {
-    var bmp by remember(child.packageName, child.className, monochrome, iconCache) {
+    var bmp by remember(child.packageName, child.className, config, iconCache) {
         mutableStateOf(
             if (iconCache != null && child.packageName.isNotBlank() && !child.packageName.startsWith("builtin.")) {
-                iconCache.getCachedSync(child.packageName, child.className, monochrome)
+                iconCache.getCachedSync(child.packageName, child.className, config)
             } else {
                 null
             }
         )
     }
-    LaunchedEffect(child.packageName, child.className, monochrome, iconCache) {
+    LaunchedEffect(child.packageName, child.className, config, iconCache) {
         if (iconCache != null && child.packageName.isNotBlank() && !child.packageName.startsWith("builtin.")) {
-            bmp = iconCache.getOrLoadIcon(child.packageName, child.className, monochrome, 64)
+            bmp = iconCache.getOrLoadIcon(child.packageName, child.className, config, 96)
         }
     }
     val loaded = bmp

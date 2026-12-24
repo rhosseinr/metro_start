@@ -3,9 +3,7 @@ package com.example.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,21 +14,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,21 +37,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
+import com.example.data.icon.TileIconCache
+import com.example.data.repository.PhotoTileRepository
+import com.example.data.weather.CitySearchResult
+import com.example.data.weather.WeatherSnapshot
 import com.example.domain.model.BackgroundDisplayMode
+import com.example.domain.model.IconPackInfo
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileEffectMode
 import com.example.domain.model.LiveTileSpeed
@@ -67,14 +66,6 @@ import com.example.domain.model.TileType
 import com.example.domain.model.WallpaperMode
 import com.example.domain.model.WindowsAccentPalette
 import com.example.ui.components.AccentColorPalettePicker
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.example.data.repository.PhotoTileRepository
-import com.example.data.weather.CitySearchResult
-import com.example.data.weather.WeatherSnapshot
-import com.example.ui.components.MetroGlassPaneOverlay
-import com.example.ui.components.MetroGlassStyle
-import com.example.ui.components.metroGlassBorder
 import java.util.Locale
 
 /**
@@ -122,24 +113,18 @@ fun SettingsSubcategoryContent(
     onDetectWeatherLocation: () -> Unit = {},
     onRefreshWeatherNow: () -> Unit = {},
     onSearchWeatherCities: (String) -> Unit = {},
-    onClearWeatherCitySearch: () -> Unit = {}
+    onClearWeatherCitySearch: () -> Unit = {},
+    installedIconPacks: List<IconPackInfo> = emptyList(),
+    iconCache: TileIconCache? = null,
+    onRefreshIconPacks: () -> Unit = {},
+    onSelectIconPack: (String?) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         when (subcategory) {
-            SettingsSubcategory.START_LAYOUT -> {
-                MetroToggleRow(
-                    title = "Show more tiles",
-                    subtitle = if (settings.mediumColumns == 4) "4 medium columns (8 grid units)" else "3 medium columns (default, 6 grid units)",
-                    checked = settings.mediumColumns == 4,
-                    onCheckedChange = { more -> onUpdateSettings { it.copy(mediumColumns = if (more) 4 else 3) } },
-                    testTag = "setting_show_more_tiles"
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
+            SettingsSubcategory.BACKGROUND_GLASS -> {
                 MetroToggleRow(
                     title = "Show background picture on Start",
                     subtitle = "Use Android wallpaper or a custom photo on Start",
@@ -148,7 +133,7 @@ fun SettingsSubcategoryContent(
                 )
 
                 Text(
-                    text = "Background source",
+                    text = stringResource(R.string.personalization_background_source),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
@@ -172,6 +157,7 @@ fun SettingsSubcategoryContent(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
                                         .border(
                                             1.dp,
@@ -186,7 +172,7 @@ fun SettingsSubcategoryContent(
                                                 )
                                             }
                                         }
-                                        .padding(vertical = 13.dp, horizontal = 6.dp)
+                                        .padding(vertical = 12.dp, horizontal = 6.dp)
                                         .testTag("setting_wallpaper_${mode.name.lowercase()}"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -194,7 +180,9 @@ fun SettingsSubcategoryContent(
                                         text = label,
                                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                                         fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -210,7 +198,7 @@ fun SettingsSubcategoryContent(
                 )
 
                 Text(
-                    text = "Background display mode",
+                    text = stringResource(R.string.personalization_display_mode),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
@@ -227,6 +215,7 @@ fun SettingsSubcategoryContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
                                 .border(
                                     1.dp,
@@ -254,7 +243,7 @@ fun SettingsSubcategoryContent(
                                         )
                                     }
                                 }
-                                .padding(vertical = 13.dp, horizontal = 8.dp)
+                                .padding(vertical = 12.dp, horizontal = 8.dp)
                                 .testTag("setting_bg_display_${mode.name.lowercase()}"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -309,10 +298,21 @@ fun SettingsSubcategoryContent(
                     }
                 }
 
-                // Live Glass / Tile preview card
-                GlassTilePreviewStrip(
-                    settings = settings,
-                    accent = accent
+                MetroToggleRow(
+                    title = "Parallax background scroll",
+                    subtitle = "Background picture glides slower than tiles",
+                    checked = settings.parallaxEnabled,
+                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(parallaxEnabled = enabled) } }
+                )
+            }
+
+            SettingsSubcategory.START_LAYOUT -> {
+                MetroToggleRow(
+                    title = "Show more tiles",
+                    subtitle = if (settings.mediumColumns == 4) "4 medium columns (8 grid units)" else "3 medium columns (default, 6 grid units)",
+                    checked = settings.mediumColumns == 4,
+                    onCheckedChange = { more -> onUpdateSettings { it.copy(mediumColumns = if (more) 4 else 3) } },
+                    testTag = "setting_show_more_tiles"
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -334,32 +334,40 @@ fun SettingsSubcategoryContent(
                         Slider(
                             value = settings.tileOpacity,
                             onValueChange = { v -> onUpdateSettings { it.copy(tileOpacity = v) } },
-                            valueRange = 0.2f..1.0f
+                            valueRange = 0.2f..1.0f,
+                            modifier = Modifier.testTag("setting_tile_opacity")
                         )
                     }
                 }
 
-                MetroToggleRow(
-                    title = "Parallax background scroll",
-                    subtitle = "Background picture glides slower than tiles",
-                    checked = settings.parallaxEnabled,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(parallaxEnabled = enabled) } }
-                )
-
-                MetroToggleRow(
-                    title = "Monochrome Windows glyph icons",
-                    subtitle = "Render white silhouettes on accent tiles (API 33+ adaptive monochrome supported)",
-                    checked = settings.monochromeIcons,
-                    onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeIcons = enabled) } }
-                )
-
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                MetroFlatButton(
-                    label = stringResource(R.string.accent_color_open_colors),
+                MetroToggleRow(
+                    title = "Hide labels on Small (1×1) tiles",
+                    subtitle = "Cleaner icon-only appearance on small tiles",
+                    checked = settings.hideLabelsOnSmallTiles,
+                    onCheckedChange = { hide -> onUpdateSettings { it.copy(hideLabelsOnSmallTiles = hide) } },
+                    testTag = "setting_hide_small_labels"
+                )
+            }
+
+            SettingsSubcategory.ICON_PACKS -> {
+                IconPacksAndMonochromeSection(
+                    settings = settings,
                     accent = accent,
-                    onClick = onOpenColorsSubcategory,
-                    testTag = "setting_open_colors"
+                    installedIconPacks = installedIconPacks,
+                    iconCache = iconCache,
+                    onRefreshIconPacks = onRefreshIconPacks,
+                    onSelectIconPack = onSelectIconPack,
+                    onUpdateSettings = onUpdateSettings
+                )
+            }
+
+            SettingsSubcategory.ICON_SIZES -> {
+                IconSizesSection(
+                    settings = settings,
+                    accent = accent,
+                    onUpdateSettings = onUpdateSettings
                 )
             }
 
@@ -491,7 +499,7 @@ fun SettingsSubcategoryContent(
                             )
                         }
                     },
-                    showLivePreview = true,
+                    showLivePreview = false,
                     showGroupFilters = true,
                     showCustomColorPicker = true,
                     compactColumns = 6,
@@ -604,12 +612,6 @@ fun SettingsSubcategoryContent(
                     subtitle = "Show Back · Start · Search bar at bottom of screen (default off)",
                     checked = settings.showWindowsNavBar,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showWindowsNavBar = v) } }
-                )
-                MetroToggleRow(
-                    title = "Hide labels on Small (1×1) tiles",
-                    subtitle = "Cleaner icon-only appearance on small tiles",
-                    checked = settings.hideLabelsOnSmallTiles,
-                    onCheckedChange = { hide -> onUpdateSettings { it.copy(hideLabelsOnSmallTiles = hide) } }
                 )
             }
 
@@ -861,6 +863,153 @@ fun SettingsSubcategoryContent(
                                     modifier = Modifier.testTag("setting_tile_live_toggle_${tile.id}")
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            SettingsSubcategory.CLOCK_TILE -> {
+                val nowMillis = remember { System.currentTimeMillis() }
+                val previewPayload = remember(nowMillis) {
+                    val fmt = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+                    val dateFmt = java.text.SimpleDateFormat("MMM d", Locale.getDefault())
+                    com.example.domain.model.LiveTilePayload(
+                        key = "builtin.clock",
+                        title = fmt.format(java.util.Date(nowMillis)),
+                        body = dateFmt.format(java.util.Date(nowMillis)),
+                        subtitle = dateFmt.format(java.util.Date(nowMillis)),
+                        source = com.example.domain.model.LiveTileSource.CLOCK,
+                        timestampMillis = nowMillis
+                    )
+                }
+                val mediumPreviewTile = remember {
+                    TileItem(
+                        id = "preview_clock_m",
+                        packageName = "builtin.clock",
+                        className = "",
+                        label = "Clock",
+                        size = com.example.domain.model.TileSize.MEDIUM,
+                        row = 0,
+                        col = 0,
+                        tileType = TileType.CLOCK
+                    )
+                }
+                val widePreviewTile = remember {
+                    mediumPreviewTile.copy(
+                        id = "preview_clock_w",
+                        size = com.example.domain.model.TileSize.WIDE
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.clock_tile_preview_label),
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                            .padding(8.dp)
+                            .testTag("clock_tile_preview_strip"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .background(accent, RectangleShape)
+                        ) {
+                            if (settings.clockTileStyle == com.example.domain.model.ClockTileStyle.ANALOG) {
+                                com.example.ui.components.ClockAnalogBackFace(
+                                    tile = mediumPreviewTile,
+                                    payload = previewPayload,
+                                    settings = settings
+                                )
+                            } else {
+                                com.example.ui.components.ClockLiveTileContent(
+                                    tile = mediumPreviewTile,
+                                    payload = previewPayload,
+                                    settings = settings
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.85f)
+                                .fillMaxSize()
+                                .background(accent, RectangleShape)
+                        ) {
+                            if (settings.clockTileStyle == com.example.domain.model.ClockTileStyle.ANALOG) {
+                                com.example.ui.components.ClockAnalogBackFace(
+                                    tile = widePreviewTile,
+                                    payload = previewPayload,
+                                    settings = settings
+                                )
+                            } else {
+                                com.example.ui.components.ClockLiveTileContent(
+                                    tile = widePreviewTile,
+                                    payload = previewPayload,
+                                    settings = settings
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.clock_tile_style_title),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.clock_tile_style_subtitle),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    com.example.domain.model.ClockTileStyle.entries.forEach { style ->
+                        val selected = settings.clockTileStyle == style
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .background(
+                                    if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    RectangleShape
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) accent else MaterialTheme.colorScheme.outline,
+                                    shape = RectangleShape
+                                )
+                                .clickable {
+                                    onUpdateSettings { it.copy(clockTileStyle = style) }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("setting_clock_style_${style.name.lowercase()}"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = style.displayName,
+                                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                            Text(
+                                text = style.description,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
                         }
                     }
                 }
@@ -1425,149 +1574,6 @@ internal fun MetroFlatButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-@Composable
-private fun GlassTilePreviewStrip(
-    settings: LauncherSettings,
-    accent: Color
-) {
-    val isBlurEnabled = settings.glassModeEnabled && !settings.performanceMode
-    val blurRadiusDp = if (isBlurEnabled) {
-        MetroGlassStyle.blurRadiusDp(settings.glassIntensity)
-    } else {
-        0.dp
-    }
-    val hasActivePreviewBg = settings.showBackgroundPicture && !settings.performanceMode && settings.wallpaperMode != WallpaperMode.NONE
-    val previewAlpha = when {
-        settings.performanceMode -> 1f
-        isBlurEnabled -> MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground = hasActivePreviewBg)
-        settings.transparentTiles -> settings.tileOpacity
-        else -> 1f
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(R.string.glass_mode_preview_label),
-            color = accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.8.sp
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(92.dp)
-                .clipToBounds()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
-                .testTag("glass_mode_preview")
-        ) {
-            val previewRes = when (settings.wallpaperMode) {
-                WallpaperMode.BUILTIN_AURORA -> R.drawable.img_wallpaper_aurora
-                WallpaperMode.BUILTIN_SUNSET -> R.drawable.img_wallpaper_sunset
-                else -> R.drawable.img_wallpaper_hero
-            }
-            val blurredPreview = com.example.ui.components.rememberBlurredDrawableBitmap(
-                resId = previewRes,
-                intensity = settings.glassIntensity,
-                enabled = isBlurEnabled
-            )
-            if (blurredPreview != null) {
-                Image(
-                    bitmap = blurredPreview,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Image(
-                    painter = painterResource(id = previewRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(
-                                    radius = blurRadiusDp,
-                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                )
-            }
-            val scrimAlpha = if (isBlurEnabled) {
-                MetroGlassStyle.blurBackdropScrimAlpha(
-                    intensity = settings.glassIntensity,
-                    supportsNativeBlur = blurredPreview != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                )
-            } else {
-                0.16f
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = scrimAlpha))
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf(
-                    Icons.Default.People to "People",
-                    Icons.Default.CameraAlt to "Camera",
-                    Icons.Default.Settings to "Settings"
-                ).forEach { (icon, label) ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(72.dp)
-                            .background(accent.copy(alpha = previewAlpha), RectangleShape)
-                            .then(
-                                if (isBlurEnabled) {
-                                    Modifier.metroGlassBorder(intensity = settings.glassIntensity)
-                                } else {
-                                    Modifier.border(
-                                        1.dp,
-                                        if (settings.transparentTiles) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                        RectangleShape
-                                    )
-                                }
-                            )
-                            .clipToBounds()
-                    ) {
-                        if (isBlurEnabled) {
-                            MetroGlassPaneOverlay(
-                                intensity = settings.glassIntensity,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(24.dp)
-                        )
-                        Text(
-                            text = label,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 6.dp, bottom = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
