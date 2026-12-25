@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +34,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +121,10 @@ fun SettingsSubcategoryContent(
     onSelectIconPack: (String?) -> Unit = {},
     hiddenApps: List<com.example.domain.model.AppEntry> = emptyList(),
     onUnhideApp: (com.example.domain.model.AppEntry) -> Unit = {},
-    onUnhideAllApps: () -> Unit = {}
+    onUnhideAllApps: () -> Unit = {},
+    permissionsSnapshot: AppPermissionsSnapshot = AppPermissionsSnapshot(),
+    onRefreshPermissions: () -> Unit = {},
+    onRequestRuntimePermission: (AppPermissionId) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -620,6 +623,13 @@ fun SettingsSubcategoryContent(
             }
 
             SettingsSubcategory.NOTIFICATIONS_ACTION_CENTER -> {
+                val notifGranted = permissionsSnapshot.isGranted(AppPermissionId.NOTIFICATION_LISTENER)
+                PermissionStatusBanner(
+                    title = "Notification access",
+                    granted = notifGranted,
+                    grantedMessage = "Action Center notifications, corner badge counts, and live tile flips are active.",
+                    missingMessage = "Grant Notification Access in Android settings to enable Action Center and badges."
+                )
                 Text(
                     text = "Action Center & Live Badges",
                     color = MaterialTheme.colorScheme.onBackground,
@@ -633,7 +643,7 @@ fun SettingsSubcategoryContent(
                     lineHeight = 19.sp
                 )
                 MetroFlatButton(
-                    label = "Open Notification Access settings",
+                    label = if (notifGranted) "Manage Notification Access" else "Open Notification Access settings",
                     accent = accent,
                     onClick = { openSystemIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 )
@@ -1274,6 +1284,16 @@ fun SettingsSubcategoryContent(
             }
 
             SettingsSubcategory.PEOPLE_TILE -> {
+                PermissionStatusBanner(
+                    title = "Contacts access",
+                    granted = hasContactsPermission,
+                    grantedMessage = if (contactsCount > 0) {
+                        stringResource(R.string.people_tile_granted_count, contactsCount)
+                    } else {
+                        stringResource(R.string.people_tile_granted_empty)
+                    },
+                    missingMessage = stringResource(R.string.people_tile_permission_hint)
+                )
                 Text(
                     text = stringResource(R.string.people_tile_title),
                     color = MaterialTheme.colorScheme.onBackground,
@@ -1286,18 +1306,7 @@ fun SettingsSubcategoryContent(
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
-                if (hasContactsPermission) {
-                    Text(
-                        text = if (contactsCount > 0) {
-                            stringResource(R.string.people_tile_granted_count, contactsCount)
-                        } else {
-                            stringResource(R.string.people_tile_granted_empty)
-                        },
-                        color = accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
+                if (!hasContactsPermission) {
                     MetroFlatButton(
                         label = stringResource(R.string.people_tile_grant_button),
                         accent = accent,
@@ -1461,6 +1470,14 @@ fun SettingsSubcategoryContent(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
+                val accessibilityGranted = permissionsSnapshot.isGranted(AppPermissionId.ACCESSIBILITY)
+                PermissionStatusBanner(
+                    title = "Accessibility service",
+                    granted = accessibilityGranted,
+                    grantedMessage = "Double-tap to lock screen is ready to use.",
+                    missingMessage = "Enable MetroStart in Accessibility settings for double-tap lock."
+                )
+
                 MetroToggleRow(
                     title = "Double-tap empty Start space to lock",
                     subtitle = "Uses Android 9+ Accessibility GLOBAL_ACTION_LOCK_SCREEN so fingerprint & face unlock remain enabled",
@@ -1468,18 +1485,18 @@ fun SettingsSubcategoryContent(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(doubleTapToLock = v) } }
                 )
                 MetroFlatButton(
-                    label = "Open Accessibility settings",
+                    label = if (accessibilityGranted) "Manage Accessibility service" else "Open Accessibility settings",
                     accent = accent,
                     onClick = { openSystemIntent(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 )
             }
 
             SettingsSubcategory.DEFAULT_HOME -> {
-                Text(
-                    text = "Default Home Launcher",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                PermissionStatusBanner(
+                    title = "Default Home Launcher",
+                    granted = permissionsSnapshot.isDefaultHome,
+                    grantedMessage = "MetroStart is currently set as your default Home app.",
+                    missingMessage = "MetroStart is not set as your default Home app yet."
                 )
                 Text(
                     text = "Select MetroStart as your default Home app so the Home button and swipe-up gesture always return to your Start screen.",
@@ -1488,55 +1505,20 @@ fun SettingsSubcategoryContent(
                     lineHeight = 19.sp
                 )
                 MetroFlatButton(
-                    label = "Choose default Home app",
+                    label = if (permissionsSnapshot.isDefaultHome) "Change default Home app" else "Choose default Home app",
                     accent = accent,
                     onClick = { openSystemIntent(context, Intent(Settings.ACTION_HOME_SETTINGS)) }
                 )
             }
 
             SettingsSubcategory.PERMISSIONS_HUB -> {
-                Text(
-                    text = "Every permission is strictly optional. MetroStart gracefully degrades any feature whose permission isn't granted.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                MetroFlatButton(
-                    label = "Notification Access (Action Center, Badges & Live Tiles)",
+                PermissionsSettingsSection(
+                    snapshot = permissionsSnapshot,
+                    context = context,
                     accent = accent,
-                    onClick = { openSystemIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                )
-                MetroFlatButton(
-                    label = "Calendar Access (Next-Event Calendar Live Tile)",
-                    accent = accent,
-                    onClick = onRequestCalendarPermission
-                )
-                MetroFlatButton(
-                    label = stringResource(R.string.permission_contacts_label),
-                    accent = accent,
-                    onClick = onRequestContactsPermission,
-                    testTag = "setting_permission_contacts"
-                )
-                MetroFlatButton(
-                    label = stringResource(R.string.permission_location_label),
-                    accent = accent,
-                    onClick = onRequestLocationPermission,
-                    testTag = "setting_permission_location"
-                )
-                MetroFlatButton(
-                    label = "Accessibility Service (Double-Tap to Lock Screen)",
-                    accent = accent,
-                    onClick = { openSystemIntent(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                )
-                MetroFlatButton(
-                    label = "Modify System Settings (Brightness & Rotation Lock)",
-                    accent = accent,
-                    onClick = {
-                        openSystemIntent(
-                            context,
-                            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-                        )
-                    }
+                    onRefresh = onRefreshPermissions,
+                    onRequestRuntimePermission = onRequestRuntimePermission,
+                    onOpenIntent = { intent -> openSystemIntent(context, intent) }
                 )
             }
 
@@ -1580,19 +1562,21 @@ fun SettingsSubcategoryContent(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                val dangerRed = Color(0xFFD13438)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF3A1215), RectangleShape)
-                        .border(1.dp, Color(0xFFE81123), RectangleShape)
+                        .heightIn(min = 48.dp)
+                        .background(dangerRed.copy(alpha = 0.14f), RectangleShape)
+                        .border(1.dp, dangerRed, RectangleShape)
                         .clickable(onClick = onResetLayout)
-                        .padding(vertical = 14.dp)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
                         .testTag("setting_reset_layout"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Reset Start layout to Windows 10 Mobile defaults",
-                        color = Color.White,
+                        color = dangerRed,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1610,23 +1594,67 @@ internal fun MetroToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String = ""
 ) {
-    Row(
+    val accent = MaterialTheme.colorScheme.primary
+    val thumbOffset by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (checked) 24.dp else 4.dp,
+        animationSpec = androidx.compose.animation.core.spring(stiffness = 650f),
+        label = "win10ToggleThumb"
+    )
+    val trackColor = if (checked) accent else Color.Transparent
+    val borderColor = if (checked) accent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
+    val thumbColor = if (checked) contrastOnColor(accent) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier
+        Text(
+            text = title,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Normal
         )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it }
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(22.dp)
+                    .background(trackColor, RectangleShape)
+                    .border(2.dp, borderColor, RectangleShape),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = thumbOffset)
+                        .width(12.dp)
+                        .height(12.dp)
+                        .background(thumbColor, RectangleShape)
+                )
+            }
+            Text(
+                text = if (checked) "On" else "Off",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Normal
+            )
+        }
     }
 }
 
@@ -1642,17 +1670,17 @@ internal fun MetroFlatButton(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-            .border(1.dp, accent.copy(alpha = 0.7f), RectangleShape)
+            .border(1.5.dp, MaterialTheme.colorScheme.outline, RectangleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
         contentAlignment = Alignment.CenterStart
     ) {
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Normal
         )
     }
 }

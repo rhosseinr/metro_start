@@ -4,11 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import com.example.data.repository.PhotoTileRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,17 +26,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,17 +53,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.icon.TileIconCache
+import com.example.data.repository.PhotoTileRepository
 import com.example.data.weather.CitySearchResult
 import com.example.data.weather.WeatherSnapshot
 import com.example.domain.model.AppEntry
@@ -74,10 +76,10 @@ import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
 
 /**
- * Authentic Windows 10 Mobile (Creators Update) hierarchical Settings Hub:
- * - Level 0 (Home): "Settings" title, "Find a setting" search bar, and categorized list with accent line icons + gray subcategory summaries
- * - Level 1 (Category): Drill-down list of subcategories inside the chosen category
- * - Level 2 (Subcategory): Focused Metro detail page with category breadcrumb and smooth slide transitions
+ * Redesigned Windows 10 Mobile (Creators Update) hierarchical Settings Hub:
+ * - Level 0 (Home): Search, live quick-status strip (Theme / Permissions / Home app), and grouped category cards
+ * - Level 1 (Category): Grouped subcategory cards with live status badges across every category
+ * - Level 2 (Subcategory): Focused detail pages with live granted/not-granted permission states
  */
 @Composable
 fun SettingsScreen(
@@ -129,8 +131,31 @@ fun SettingsScreen(
     onUnhideAllApps: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
     val accent = Color(settings.accentColorHex)
+    val onAccent = contrastOnColor(accent)
+
+    var permissionsSnapshot by remember { mutableStateOf(PermissionStatusHelper.checkAll(context)) }
+    val refreshPermissions: () -> Unit = {
+        permissionsSnapshot = PermissionStatusHelper.checkAll(context)
+    }
+
+    // Re-check every permission & Default Home state whenever returning from Android System Settings
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshPermissions()
+                onContactsPermissionUpdated()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(hasContactsPermission, hasLocationPermission) {
+        refreshPermissions()
+    }
 
     var destination by remember(initialSubcategory) {
         mutableStateOf<SettingsDestination>(
@@ -224,28 +249,55 @@ fun SettingsScreen(
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { /* LiveTileRepository queries CalendarContract automatically once granted */ }
+    ) { refreshPermissions() }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { onContactsPermissionUpdated() }
+    ) {
+        onContactsPermissionUpdated()
+        refreshPermissions()
+    }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted -> onLocationPermissionUpdated(granted) }
+    ) { granted ->
+        onLocationPermissionUpdated(granted)
+        refreshPermissions()
+    }
+
+    val notificationsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { refreshPermissions() }
+
+    val requestRuntimePermission: (AppPermissionId) -> Unit = { id ->
+        when (id) {
+            AppPermissionId.CALENDAR -> calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+            AppPermissionId.CONTACTS -> contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+            AppPermissionId.LOCATION -> locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            AppPermissionId.NOTIFICATIONS_POST -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    refreshPermissions()
+                }
+            }
+            else -> refreshPermissions()
+        }
+    }
 
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .metroTopBarPadding(
                     useWindowsStatusBar = settings.showWindowsStatusBar,
                     windowsStatusBarHeight = windowsStatusBarHeight
                 )
                 .navigationBarsPadding()
+                .widthIn(max = 760.dp)
+                .align(Alignment.TopCenter)
                 .testTag("settings_screen")
         ) {
             // Windows 10 Mobile Settings Top Bar with hierarchical breadcrumb
@@ -274,7 +326,7 @@ fun SettingsScreen(
                             Text(
                                 text = "Settings",
                                 color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 24.sp,
+                                fontSize = 26.sp,
                                 fontWeight = FontWeight.Light
                             )
                         }
@@ -289,7 +341,7 @@ fun SettingsScreen(
                             Text(
                                 text = dest.category.title,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 22.sp,
+                                fontSize = 23.sp,
                                 fontWeight = FontWeight.Light
                             )
                         }
@@ -304,7 +356,7 @@ fun SettingsScreen(
                             Text(
                                 text = dest.subcategory.title,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 22.sp,
+                                fontSize = 23.sp,
                                 fontWeight = FontWeight.Light
                             )
                         }
@@ -361,6 +413,11 @@ fun SettingsScreen(
                         SettingsHomeHub(
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
+                            settings = settings,
+                            permissionsSnapshot = permissionsSnapshot,
+                            installedIconPacks = installedIconPacks,
+                            hiddenAppsCount = hiddenApps.size,
+                            contactsCount = contactsCount,
                             accent = accent,
                             onSelectCategory = { cat ->
                                 val subs = cat.subcategories()
@@ -381,7 +438,10 @@ fun SettingsScreen(
                         SettingsCategorySubList(
                             category = currentDest.category,
                             settings = settings,
+                            permissionsSnapshot = permissionsSnapshot,
                             installedIconPacks = installedIconPacks,
+                            hiddenApps = hiddenApps,
+                            contactsCount = contactsCount,
                             accent = accent,
                             onSelectSubcategory = { sub ->
                                 destination = SettingsDestination.Subcategory(sub, returnToHome = false)
@@ -394,7 +454,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 18.dp, vertical = 16.dp)
+                                .padding(horizontal = 16.dp, vertical = 16.dp)
                         ) {
                             SettingsSubcategoryContent(
                                 subcategory = currentDest.subcategory,
@@ -432,7 +492,7 @@ fun SettingsScreen(
                                 onRequestContactsPermission = {
                                     contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                                 },
-                                hasContactsPermission = hasContactsPermission,
+                                hasContactsPermission = permissionsSnapshot.isGranted(AppPermissionId.CONTACTS) || hasContactsPermission,
                                 contactsCount = contactsCount,
                                 onOpenContactsApp = onOpenContactsApp,
                                 onToggleTileLive = onToggleTileLive,
@@ -459,7 +519,7 @@ fun SettingsScreen(
                                 onRemoveLivePhoto = onRemoveLivePhoto,
                                 onClearLivePhotos = onClearLivePhotos,
                                 weatherSnapshot = weatherSnapshot,
-                                hasLocationPermission = hasLocationPermission,
+                                hasLocationPermission = permissionsSnapshot.isGranted(AppPermissionId.LOCATION) || hasLocationPermission,
                                 isLocationServiceEnabled = isLocationServiceEnabled,
                                 isRefreshingWeather = isRefreshingWeather,
                                 citySearchResults = citySearchResults,
@@ -478,7 +538,10 @@ fun SettingsScreen(
                                 onSelectIconPack = onSelectIconPack,
                                 hiddenApps = hiddenApps,
                                 onUnhideApp = onUnhideApp,
-                                onUnhideAllApps = onUnhideAllApps
+                                onUnhideAllApps = onUnhideAllApps,
+                                permissionsSnapshot = permissionsSnapshot,
+                                onRefreshPermissions = refreshPermissions,
+                                onRequestRuntimePermission = requestRuntimePermission
                             )
                             Spacer(Modifier.height(28.dp))
                         }
@@ -491,62 +554,50 @@ fun SettingsScreen(
         if (showPinWebsiteDialog) {
             var title by remember { mutableStateOf("") }
             var url by remember { mutableStateOf("https://") }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .clickable { showPinWebsiteDialog = false }
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
-                        .clickable(enabled = false) {}
-                        .padding(16.dp)
-                ) {
-                    Text("PIN WEBSITE TO START", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Tile title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text("Website URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Text(
-                            text = "Cancel",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable { showPinWebsiteDialog = false }
-                                .padding(12.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(accent, RectangleShape)
-                                .clickable {
-                                    if (url.isNotBlank()) {
-                                        onPinWebsite(title, url)
-                                        showPinWebsiteDialog = false
-                                    }
+            SettingsModalContainer(accent = accent, onDismiss = { showPinWebsiteDialog = false }) {
+                Text("PIN WEBSITE TO START", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Tile title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Website URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { showPinWebsiteDialog = false }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .background(accent, RectangleShape)
+                            .clickable {
+                                if (url.isNotBlank()) {
+                                    onPinWebsite(title, url)
+                                    showPinWebsiteDialog = false
                                 }
-                                .padding(horizontal = 18.dp, vertical = 12.dp)
-                        ) {
-                            Text("Pin", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        }
+                            }
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Pin", color = onAccent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -554,57 +605,45 @@ fun SettingsScreen(
 
         // Export Backup JSON In-Window Modal
         if (backupJsonDialogContent != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .clickable(onClick = onDismissBackupDialog)
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
+            SettingsModalContainer(accent = accent, onDismiss = onDismissBackupDialog) {
+                Text("START LAYOUT BACKUP JSON", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
-                        .clickable(enabled = false) {}
-                        .padding(16.dp)
+                        .height(220.dp)
+                        .background(MaterialTheme.colorScheme.background, RectangleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
                 ) {
-                    Text("START LAYOUT BACKUP JSON", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = backupJsonDialogContent,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp)
-                            .background(MaterialTheme.colorScheme.background, RectangleShape)
-                            .verticalScroll(rememberScrollState())
-                            .padding(8.dp)
+                            .heightIn(min = 48.dp)
+                            .clickable { clipboard.setText(AnnotatedString(backupJsonDialogContent)) }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = backupJsonDialogContent,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 11.sp
-                        )
+                        Text("Copy", color = accent, fontWeight = FontWeight.SemiBold)
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Text(
-                            text = "Copy",
-                            color = accent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clickable { clipboard.setText(AnnotatedString(backupJsonDialogContent)) }
-                                .padding(12.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(accent, RectangleShape)
-                                .clickable(onClick = onDismissBackupDialog)
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Text("Close", color = Color.White)
-                        }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .background(accent, RectangleShape)
+                            .clickable(onClick = onDismissBackupDialog)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Close", color = onAccent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -613,384 +652,71 @@ fun SettingsScreen(
         // Import Backup JSON In-Window Modal
         if (showImportDialog) {
             var jsonInput by remember { mutableStateOf("") }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .clickable { showImportDialog = false }
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
-                        .clickable(enabled = false) {}
-                        .padding(16.dp)
-                ) {
-                    Text("RESTORE START LAYOUT JSON", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = jsonInput,
-                        onValueChange = { jsonInput = it },
-                        label = { Text("Paste exported JSON") },
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Text(
-                            text = "Cancel",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable { showImportDialog = false }
-                                .padding(12.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(accent, RectangleShape)
-                                .clickable {
-                                    onImportBackup(jsonInput)
-                                    showImportDialog = false
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Text("Restore", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Windows 10 Mobile Settings Home screen:
- * Top "Find a setting" outlined box + categorized icon/title/subtitle list.
- */
-@Composable
-private fun SettingsHomeHub(
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    accent: Color,
-    onSelectCategory: (SettingsCategory) -> Unit,
-    onSelectSearchResult: (SettingsSubcategory) -> Unit
-) {
-    val searchResults = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        // Authentic Windows 10 Mobile "Find a setting" bordered input box
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.5.dp, MaterialTheme.colorScheme.outline, RectangleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RectangleShape)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = "Find a setting",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 15.sp
-                    )
-                }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 15.sp
-                    ),
-                    cursorBrush = SolidColor(accent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_find_input")
+            SettingsModalContainer(accent = accent, onDismiss = { showImportDialog = false }) {
+                Text("RESTORE START LAYOUT JSON", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = jsonInput,
+                    onValueChange = { jsonInput = it },
+                    label = { Text("Paste exported JSON") },
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
-            if (searchQuery.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Clear search",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable { onSearchQueryChange("") }
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Find a setting",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        if (searchQuery.isNotBlank()) {
-            if (searchResults.isEmpty()) {
-                Text(
-                    text = "No matching settings for \"$searchQuery\"",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-            } else {
-                searchResults.forEach { sub ->
-                    Row(
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectSearchResult(sub) }
-                            .padding(vertical = 12.dp)
-                            .testTag("settings_search_result_${sub.name.lowercase()}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .heightIn(min = 48.dp)
+                            .clickable { showImportDialog = false }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = sub.icon,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = sub.title,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 16.sp
-                            )
-                            Text(
-                                text = "${sub.category.title} · ${sub.description}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-            }
-        } else {
-            // Iconic Windows 10 Mobile Categories List
-            SettingsCategory.entries.forEach { category ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectCategory(category) }
-                        .padding(vertical = 13.dp)
-                        .testTag("settings_category_${category.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = category.icon,
-                        contentDescription = category.title,
-                        tint = accent,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(Modifier.width(18.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = category.title,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = category.subtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (category == SettingsCategory.PERSONALIZATION) {
-                        Spacer(Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .background(accent, RectangleShape)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
-                        )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .background(accent, RectangleShape)
+                            .clickable {
+                                onImportBackup(jsonInput)
+                                showImportDialog = false
+                            }
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Restore", color = onAccent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
-/**
- * Windows 10 Mobile Category Sub-list screen (e.g., Personalization -> Start, Colors).
- */
 @Composable
-private fun SettingsCategorySubList(
-    category: SettingsCategory,
-    settings: LauncherSettings,
-    installedIconPacks: List<IconPackInfo>,
+private fun SettingsModalContainer(
     accent: Color,
-    onSelectSubcategory: (SettingsSubcategory) -> Unit
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(onClick = onDismiss)
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        if (category == SettingsCategory.PERSONALIZATION) {
-            val grouped = category.subcategories().groupBy { it.personalizationGroup }
-            PersonalizationGroup.entries.forEachIndexed { groupIdx, group ->
-                val items = grouped[group].orEmpty()
-                if (items.isNotEmpty()) {
-                    if (groupIdx > 0) {
-                        Spacer(Modifier.height(8.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    Text(
-                        text = group.title.uppercase(),
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                    items.forEach { sub ->
-                        SettingsSubcategoryRow(
-                            sub = sub,
-                            accent = accent,
-                            statusBadge = personalizationStatusBadge(sub, settings, installedIconPacks),
-                            showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
-                            onClick = { onSelectSubcategory(sub) }
-                        )
-                    }
-                }
-            }
-        } else {
-            category.subcategories().forEach { sub ->
-                SettingsSubcategoryRow(
-                    sub = sub,
-                    accent = accent,
-                    statusBadge = null,
-                    showColorSwatch = false,
-                    onClick = { onSelectSubcategory(sub) }
-                )
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun SettingsSubcategoryRow(
-    sub: SettingsSubcategory,
-    accent: Color,
-    statusBadge: String?,
-    showColorSwatch: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp)
-            .testTag("settings_subcategory_${sub.name.lowercase()}"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = sub.icon,
-            contentDescription = sub.title,
-            tint = accent,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = sub.title,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 16.5.sp,
-                fontWeight = FontWeight.Normal
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = sub.description,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-            if (!statusBadge.isNullOrBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = statusBadge,
-                    color = accent,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        if (showColorSwatch) {
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .background(accent, RectangleShape)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
-            )
+        Column(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                .border(1.dp, accent, RectangleShape)
+                .clickable(enabled = false) {}
+                .padding(16.dp)
+        ) {
+            content()
         }
     }
-}
-
-private fun personalizationStatusBadge(
-    sub: SettingsSubcategory,
-    settings: LauncherSettings,
-    installedIconPacks: List<IconPackInfo>
-): String = when (sub) {
-    SettingsSubcategory.BACKGROUND_GLASS -> {
-        val wp = when {
-            !settings.showBackgroundPicture || settings.wallpaperMode == WallpaperMode.NONE -> "None"
-            settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER -> "Android"
-            settings.wallpaperMode == WallpaperMode.BUILTIN_HERO -> "Hero"
-            settings.wallpaperMode == WallpaperMode.BUILTIN_AURORA -> "Aurora"
-            settings.wallpaperMode == WallpaperMode.BUILTIN_SUNSET -> "Sunset"
-            else -> "Custom"
-        }
-        if (settings.glassModeEnabled) "$wp · Blur ${(settings.glassIntensity * 100).toInt()}%" else wp
-    }
-    SettingsSubcategory.COLORS_THEME -> {
-        val themeLabel = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
-        val accentLabel = if (settings.useDynamicAccentColor) "Dynamic" else "Manual"
-        "$themeLabel · $accentLabel"
-    }
-    SettingsSubcategory.START_LAYOUT -> {
-        val cols = "${settings.mediumColumns} cols"
-        val opacity = if (settings.transparentTiles) "${(settings.tileOpacity * 100).toInt()}% opacity" else "Solid"
-        val labels = if (settings.hideLabelsOnSmallTiles) "No 1×1 labels" else "All labels"
-        "$cols · $opacity · $labels"
-    }
-    SettingsSubcategory.ICON_PACKS -> {
-        val packName = if (settings.iconPackPackage.isNullOrBlank()) {
-            "System"
-        } else {
-            installedIconPacks.firstOrNull { it.packageName == settings.iconPackPackage }?.label
-                ?: settings.iconPackPackage.substringAfterLast('.')
-        }
-        if (settings.monochromeIcons) "$packName · Mono (${settings.monochromeIconStyle.displayName})" else packName
-    }
-    SettingsSubcategory.ICON_SIZES -> {
-        "S ${(settings.smallTileIconScale * 100).toInt()}% · M ${(settings.mediumTileIconScale * 100).toInt()}% · W ${(settings.wideTileIconScale * 100).toInt()}% · L ${(settings.largeTileIconScale * 100).toInt()}%"
-    }
-    else -> ""
 }
