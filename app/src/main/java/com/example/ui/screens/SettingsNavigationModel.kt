@@ -212,9 +212,9 @@ enum class SettingsSubcategory(
     APPS_LIST_OPTIONS(
         category = SettingsCategory.APPS,
         title = "All apps list",
-        description = "Recently added section and list behavior",
+        description = "Recently added section and hidden apps",
         icon = Icons.Outlined.Apps,
-        searchKeywords = listOf("all apps", "recently added", "jump list", "search")
+        searchKeywords = listOf("all apps", "recently added", "jump list", "search", "hide", "hidden", "unhide", "مخفی", "پنهان")
     ),
     PIN_SHORTCUTS(
         category = SettingsCategory.APPS,

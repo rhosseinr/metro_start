@@ -340,6 +340,7 @@ data class LauncherSettings(
     val photoTileShowCaption: Boolean = true,
     val quickActionOrder: List<QuickActionType> = QuickActionType.entries,
     val disabledLiveTilePackages: Set<String> = emptySet(),
+    val hiddenAppKeys: Set<String> = emptySet(),
     val clockTileStyle: ClockTileStyle = ClockTileStyle.FLIP_HYBRID
 ) {
     val unitColumns: Int get() = (mediumColumns.coerceIn(3, 4)) * 2

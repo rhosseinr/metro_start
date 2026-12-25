@@ -82,6 +82,7 @@ class LauncherSettingsStore @Inject constructor(
         val PHOTO_TILE_SHOW_CAPTION = booleanPreferencesKey("photo_tile_show_caption")
         val QUICK_ACTION_ORDER = stringPreferencesKey("quick_action_order")
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
+        val HIDDEN_APP_KEYS = stringSetPreferencesKey("hidden_app_keys")
         val CLOCK_TILE_STYLE = stringPreferencesKey("clock_tile_style")
     }
 
@@ -163,6 +164,7 @@ class LauncherSettingsStore @Inject constructor(
             photoTileShowCaption = prefs[Keys.PHOTO_TILE_SHOW_CAPTION] ?: true,
             quickActionOrder = qaOrder,
             disabledLiveTilePackages = prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] ?: emptySet(),
+            hiddenAppKeys = prefs[Keys.HIDDEN_APP_KEYS] ?: emptySet(),
             clockTileStyle = runCatching {
                 ClockTileStyle.valueOf(prefs[Keys.CLOCK_TILE_STYLE] ?: ClockTileStyle.FLIP_HYBRID.name)
             }.getOrDefault(ClockTileStyle.FLIP_HYBRID)
@@ -227,6 +229,7 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.PHOTO_TILE_SHOW_CAPTION] = next.photoTileShowCaption
             prefs[Keys.QUICK_ACTION_ORDER] = next.quickActionOrder.joinToString(",") { it.name }
             prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] = next.disabledLiveTilePackages
+            prefs[Keys.HIDDEN_APP_KEYS] = next.hiddenAppKeys
             prefs[Keys.CLOCK_TILE_STYLE] = next.clockTileStyle.name
         }
     }

@@ -62,6 +62,7 @@ enum class ActiveOverlay {
 data class LauncherUiState(
     val tiles: List<TileItem> = emptyList(),
     val installedApps: List<AppEntry> = emptyList(),
+    val hiddenApps: List<AppEntry> = emptyList(),
     val recentlyAddedApps: List<AppEntry> = emptyList(),
     val groupedApps: GroupedAppList = GroupedAppList(emptyList(), emptyList()),
     val filteredApps: List<AppEntry> = emptyList(),
@@ -162,13 +163,26 @@ class LauncherViewModel @Inject constructor(
         liveTileRepository.weatherSnapshotFlow,
         localState
     ) { core, notif, weatherSnapshot, local ->
-        val grouped = AppListGroupingEngine.groupApps(core.apps)
-        val filtered = if (local.searchQuery.isBlank()) {
+        val hiddenKeys = core.settings.hiddenAppKeys
+        val visibleApps = if (hiddenKeys.isEmpty()) {
             core.apps
         } else {
-            FuzzyAppSearchEngine.search(core.apps, local.searchQuery)
+            core.apps.filterNot { it.componentKey in hiddenKeys || it.packageName in hiddenKeys }
         }
-        val recentlyAdded = core.apps
+        val hiddenApps = if (hiddenKeys.isEmpty()) {
+            emptyList()
+        } else {
+            core.apps
+                .filter { it.componentKey in hiddenKeys || it.packageName in hiddenKeys }
+                .sortedBy { it.label.lowercase() }
+        }
+        val grouped = AppListGroupingEngine.groupApps(visibleApps)
+        val filtered = if (local.searchQuery.isBlank()) {
+            visibleApps
+        } else {
+            FuzzyAppSearchEngine.search(visibleApps, local.searchQuery)
+        }
+        val recentlyAdded = visibleApps
             .filter { it.isRecentlyAdded }
             .sortedByDescending { it.installTimeMillis }
             .take(5)
@@ -209,6 +223,7 @@ class LauncherViewModel @Inject constructor(
         LauncherUiState(
             tiles = core.tiles,
             installedApps = core.apps,
+            hiddenApps = hiddenApps,
             recentlyAddedApps = recentlyAdded,
             groupedApps = grouped,
             filteredApps = filtered,
@@ -724,7 +739,66 @@ class LauncherViewModel @Inject constructor(
 
     fun removeTileFromFolder(folderId: String, childTileId: String) {
         viewModelScope.launch {
+            val priorFolder = uiState.value.tiles.firstOrNull { it.id == folderId }
+            val childLabel = priorFolder
+                ?.folderChildren
+                ?.firstOrNull { it.id == childTileId }
+                ?.label
             startLayoutRepository.removeTileFromFolder(folderId, childTileId)
+            if (localState.value.expandedFolderId == folderId &&
+                (priorFolder == null || priorFolder.folderChildren.size <= 2)
+            ) {
+                collapseFolder()
+            }
+            if (childLabel != null) {
+                showBanner(application.getString(R.string.folder_app_ungrouped_banner, childLabel))
+            }
+        }
+    }
+
+    fun ungroupFolder(folderId: String) {
+        viewModelScope.launch {
+            val folderLabel = uiState.value.tiles
+                .firstOrNull { it.id == folderId && it.isFolder }
+                ?.label
+                ?: application.getString(R.string.folder_default_name)
+            startLayoutRepository.ungroupFolder(folderId)
+            if (localState.value.expandedFolderId == folderId) {
+                collapseFolder()
+            }
+            if (localState.value.selectedTileId == folderId) {
+                selectTileInEditMode(null)
+            }
+            showBanner(application.getString(R.string.folder_ungrouped_banner, folderLabel))
+        }
+    }
+
+    fun hideAppFromAllApps(app: AppEntry) {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                current.copy(hiddenAppKeys = current.hiddenAppKeys + app.componentKey)
+            }
+            showBanner(application.getString(R.string.hidden_app_banner, app.label))
+        }
+    }
+
+    fun unhideAppInAllApps(app: AppEntry) {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                current.copy(
+                    hiddenAppKeys = current.hiddenAppKeys - app.componentKey - app.packageName
+                )
+            }
+            showBanner(application.getString(R.string.unhidden_app_banner, app.label))
+        }
+    }
+
+    fun unhideAllApps() {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                current.copy(hiddenAppKeys = emptySet())
+            }
+            showBanner(application.getString(R.string.unhidden_all_apps_banner))
         }
     }
 

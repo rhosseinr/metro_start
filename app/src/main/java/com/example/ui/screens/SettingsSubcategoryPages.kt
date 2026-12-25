@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -117,7 +118,10 @@ fun SettingsSubcategoryContent(
     installedIconPacks: List<IconPackInfo> = emptyList(),
     iconCache: TileIconCache? = null,
     onRefreshIconPacks: () -> Unit = {},
-    onSelectIconPack: (String?) -> Unit = {}
+    onSelectIconPack: (String?) -> Unit = {},
+    hiddenApps: List<com.example.domain.model.AppEntry> = emptyList(),
+    onUnhideApp: (com.example.domain.model.AppEntry) -> Unit = {},
+    onUnhideAllApps: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1316,6 +1320,82 @@ fun SettingsSubcategoryContent(
                     checked = settings.showRecentlyAdded,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showRecentlyAdded = v) } }
                 )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                Text(
+                    text = if (hiddenApps.isEmpty()) {
+                        stringResource(R.string.hidden_apps_title)
+                    } else {
+                        "${stringResource(R.string.hidden_apps_title)} (${hiddenApps.size})"
+                    },
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.hidden_apps_subtitle),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+
+                if (hiddenApps.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.hidden_apps_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        hiddenApps.forEach { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RectangleShape)
+                                    .clickable { onUnhideApp(app) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("settings_hidden_app_${app.packageName}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = app.label,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = stringResource(R.string.unhide_app),
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.unhide_app),
+                                    color = accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    MetroFlatButton(
+                        label = stringResource(R.string.unhide_all_apps),
+                        accent = accent,
+                        onClick = onUnhideAllApps,
+                        testTag = "setting_unhide_all_apps"
+                    )
+                }
             }
 
             SettingsSubcategory.PIN_SHORTCUTS -> {

@@ -123,7 +123,10 @@ fun SettingsScreen(
     sampleApps: List<AppEntry> = emptyList(),
     iconCache: TileIconCache? = null,
     onRefreshIconPacks: () -> Unit = {},
-    onSelectIconPack: (String?) -> Unit = {}
+    onSelectIconPack: (String?) -> Unit = {},
+    hiddenApps: List<AppEntry> = emptyList(),
+    onUnhideApp: (AppEntry) -> Unit = {},
+    onUnhideAllApps: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -472,7 +475,10 @@ fun SettingsScreen(
                                 installedIconPacks = installedIconPacks,
                                 iconCache = iconCache,
                                 onRefreshIconPacks = onRefreshIconPacks,
-                                onSelectIconPack = onSelectIconPack
+                                onSelectIconPack = onSelectIconPack,
+                                hiddenApps = hiddenApps,
+                                onUnhideApp = onUnhideApp,
+                                onUnhideAllApps = onUnhideAllApps
                             )
                             Spacer(Modifier.height(28.dp))
                         }

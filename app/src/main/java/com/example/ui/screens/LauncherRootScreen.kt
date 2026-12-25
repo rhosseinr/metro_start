@@ -213,6 +213,7 @@ fun LauncherRootScreen(
                         onVisibleTilesChanged = viewModel::onVisibleTilesChanged,
                         contacts = uiState.contacts,
                         onToggleTileLive = viewModel::setTileLiveEnabled,
+                        onUngroupFolder = viewModel::ungroupFolder,
                         weatherSnapshot = uiState.weatherSnapshot
                     )
                 } else {
@@ -220,11 +221,15 @@ fun LauncherRootScreen(
                         groupedApps = uiState.groupedApps,
                         recentlyAddedApps = uiState.recentlyAddedApps,
                         pinnedAppKeys = uiState.pinnedAppKeys,
+                        hiddenApps = uiState.hiddenApps,
                         settings = effectiveSettings,
                         iconCache = viewModel.iconCache,
                         onAppClick = viewModel::onAppTapped,
                         onPinToStart = viewModel::pinAppToStart,
                         onUnpinFromStart = viewModel::unpinAppFromStart,
+                        onHideApp = viewModel::hideAppFromAllApps,
+                        onUnhideApp = viewModel::unhideAppInAllApps,
+                        onUnhideAllApps = viewModel::unhideAllApps,
                         onAppInfo = { viewModel.openAppInfo(it.packageName) },
                         onUninstall = { viewModel.uninstallApp(it.packageName) },
                         onBackToStart = { coroutineScope.launch { pagerState.animateScrollToPage(0) } }
@@ -370,7 +375,10 @@ fun LauncherRootScreen(
                     sampleApps = uiState.installedApps,
                     iconCache = viewModel.iconCache,
                     onRefreshIconPacks = { viewModel.refreshIconPacks(showFeedback = true) },
-                    onSelectIconPack = viewModel::selectIconPack
+                    onSelectIconPack = viewModel::selectIconPack,
+                    hiddenApps = uiState.hiddenApps,
+                    onUnhideApp = viewModel::unhideAppInAllApps,
+                    onUnhideAllApps = viewModel::unhideAllApps
                 )
             }
 
@@ -412,7 +420,15 @@ fun LauncherRootScreen(
                     },
                     hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles,
                     onManageGooglePhotos = viewModel::openPhotosTileSettings,
-                    onManageWeather = viewModel::openWeatherTileSettings
+                    onManageWeather = viewModel::openWeatherTileSettings,
+                    onUngroup = when {
+                        customizing.isFolder -> { { viewModel.ungroupFolder(customizing.id) } }
+                        customizing.folderId != null -> {
+                            val parentFolderId = customizing.folderId
+                            { viewModel.removeTileFromFolder(parentFolderId, customizing.id) }
+                        }
+                        else -> null
+                    }
                 )
             }
 

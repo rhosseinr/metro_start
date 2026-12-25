@@ -39,6 +39,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,11 +98,15 @@ fun AllAppsScreen(
     groupedApps: GroupedAppList,
     recentlyAddedApps: List<AppEntry>,
     pinnedAppKeys: Set<String> = emptySet(),
+    hiddenApps: List<AppEntry> = emptyList(),
     settings: LauncherSettings,
     iconCache: TileIconCache,
     onAppClick: (AppEntry) -> Unit,
     onPinToStart: (AppEntry) -> Unit,
     onUnpinFromStart: (AppEntry) -> Unit = {},
+    onHideApp: (AppEntry) -> Unit = {},
+    onUnhideApp: (AppEntry) -> Unit = {},
+    onUnhideAllApps: () -> Unit = {},
     onAppInfo: (AppEntry) -> Unit,
     onUninstall: (AppEntry) -> Unit,
     onBackToStart: () -> Unit,
@@ -109,6 +115,7 @@ fun AllAppsScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var showJumpList by remember { mutableStateOf(false) }
+    var showHiddenAppsModal by remember { mutableStateOf(false) }
     var contextMenuApp by remember { mutableStateOf<AppEntry?>(null) }
     val accent = Color(settings.accentColorHex)
     val iconConfig = remember(
@@ -121,9 +128,10 @@ fun AllAppsScreen(
         IconRenderConfig.fromSettings(settings)
     }
 
-    BackHandler(enabled = contextMenuApp != null || showJumpList) {
+    BackHandler(enabled = contextMenuApp != null || showHiddenAppsModal || showJumpList) {
         when {
             contextMenuApp != null -> contextMenuApp = null
+            showHiddenAppsModal -> showHiddenAppsModal = false
             showJumpList -> showJumpList = false
         }
     }
@@ -209,6 +217,30 @@ fun AllAppsScreen(
                     fontWeight = FontWeight.Light,
                     modifier = Modifier.weight(1f)
                 )
+                if (hiddenApps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { showHiddenAppsModal = true }
+                            .padding(horizontal = 10.dp)
+                            .testTag("all_apps_hidden_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = stringResource(R.string.hidden_apps_title),
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = hiddenApps.size.toString(),
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
@@ -388,6 +420,32 @@ fun AllAppsScreen(
                             fontSize = 15.sp
                         )
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .clickable {
+                                contextMenuApp = null
+                                onHideApp(menuApp)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .testTag("context_hide_app"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.hide_from_all_apps),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -417,6 +475,141 @@ fun AllAppsScreen(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(stringResource(R.string.uninstall_app), color = Color(0xFFE81123), fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+
+        // In-window Hidden Apps Manager Overlay
+        if (showHiddenAppsModal) {
+            LaunchedEffect(hiddenApps.isEmpty()) {
+                if (hiddenApps.isEmpty()) {
+                    showHiddenAppsModal = false
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .clickable { showHiddenAppsModal = false }
+                    .padding(24.dp)
+                    .testTag("hidden_apps_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                        .border(1.dp, accent, RectangleShape)
+                        .clickable(enabled = false) {}
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hidden_apps_title).uppercase(),
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { showHiddenAppsModal = false },
+                            modifier = Modifier.testTag("hidden_apps_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.collapse),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    if (hiddenApps.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.hidden_apps_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            hiddenApps.forEach { hiddenApp ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                                        .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                        .testTag("hidden_app_row_${hiddenApp.packageName}"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = hiddenApp.label,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable { onUnhideApp(hiddenApp) }
+                                            .padding(horizontal = 10.dp)
+                                            .testTag("unhide_app_${hiddenApp.packageName}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.unhide_app),
+                                            color = accent,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .background(accent, RectangleShape)
+                                .clickable {
+                                    onUnhideAllApps()
+                                    showHiddenAppsModal = false
+                                }
+                                .padding(vertical = 12.dp)
+                                .testTag("unhide_all_apps_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.unhide_all_apps),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

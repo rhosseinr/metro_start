@@ -183,6 +183,7 @@ fun StartScreen(
     modifier: Modifier = Modifier,
     contacts: List<ContactPreviewItem> = emptyList(),
     onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> },
+    onUngroupFolder: (String) -> Unit = {},
     weatherSnapshot: WeatherSnapshot? = null
 ) {
     val scrollState = rememberScrollState()
@@ -895,6 +896,14 @@ fun StartScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleTileLive(tile.id, enabled)
                                     },
+                                    onUngroupFolder = if (tile.isFolder) {
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onUngroupFolder(tile.id)
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier
                                         .offset {
                                             IntOffset(
@@ -931,6 +940,7 @@ fun StartScreen(
                             onCustomizeChild = onCustomizeTile,
                             onCustomizeFolder = onCustomizeTile,
                             onCollapse = onCollapseFolder,
+                            onUngroupFolder = onUngroupFolder,
                             onHeightChanged = { measuredHeight ->
                                 measuredFolderTrayHeightPx = measuredHeight
                             },

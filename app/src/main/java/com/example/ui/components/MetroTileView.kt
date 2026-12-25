@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MotionPhotosOff
@@ -880,7 +881,8 @@ fun SelectedTileEditOverlay(
     onRequestResize: () -> Unit,
     onCustomize: () -> Unit,
     modifier: Modifier = Modifier,
-    onToggleLiveTile: ((Boolean) -> Unit)? = null
+    onToggleLiveTile: ((Boolean) -> Unit)? = null,
+    onUngroupFolder: (() -> Unit)? = null
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val nextSize = if (tile.isFolder) tile.size.nextForFolder() else tile.size.nextForTile(unitColumns)
@@ -968,8 +970,33 @@ fun SelectedTileEditOverlay(
             }
         }
 
-        // Quick Live Tile toggle button (bottom-start corner for Medium/Wide/Large non-folder, non-widget tiles)
-        if (onToggleLiveTile != null &&
+        // Quick Ungroup button (bottom-start corner when a folder tile is selected on Start)
+        if (onUngroupFolder != null && tile.isFolder) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = edgeInset, bottom = edgeInset)
+                    .size(48.dp)
+                    .clickable(onClick = onUngroupFolder)
+                    .testTag("ungroup_${tile.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(Color(0xFF1A1A1A), CircleShape)
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOff,
+                        contentDescription = "Ungroup ${tile.label}",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        } else if (onToggleLiveTile != null &&
             !tile.isFolder &&
             tile.tileType != TileType.WIDGET &&
             tile.size != TileSize.SMALL

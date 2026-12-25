@@ -79,7 +79,8 @@ fun TileCustomizationDialog(
     iconRenderConfig: IconRenderConfig? = null,
     hideLabelsOnSmallTiles: Boolean = false,
     onManageGooglePhotos: (() -> Unit)? = null,
-    onManageWeather: (() -> Unit)? = null
+    onManageWeather: (() -> Unit)? = null,
+    onUngroup: (() -> Unit)? = null
 ) {
     var label by remember(tile.id) { mutableStateOf(tile.label) }
     var selectedColor by remember(tile.id) { mutableStateOf(tile.customColorHex) }
@@ -411,6 +412,28 @@ fun TileCustomizationDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (onUngroup != null && (tile.isFolder || tile.folderId != null)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .clickable { onUngroup(); onDismiss() }
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                            .testTag(if (tile.isFolder) "customize_ungroup_folder" else "customize_ungroup_app"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (tile.isFolder) R.string.folder_ungroup_short else R.string.folder_ungroup_app_action
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (tile.packageName.isNotBlank() && !tile.packageName.startsWith("builtin.")) {
                     Box(
                         modifier = Modifier

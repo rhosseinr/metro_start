@@ -224,6 +224,31 @@ object TilePackingEngine {
     }
 
     /**
+     * Dissolves [folderId], promoting all of its children back to the top-level Start grid in place
+     * of the folder, then tightly reflows the grid.
+     */
+    fun ungroupFolder(
+        items: List<TileItem>,
+        folderId: String,
+        unitColumns: Int
+    ): List<TileItem> {
+        val folder = items.find { it.id == folderId && it.isFolder } ?: return pack(items, unitColumns)
+        val promotedChildren = folder.folderChildren
+            .sortedBy { it.sortOrder }
+            .map { child -> child.copy(folderId = null) }
+
+        val updated = mutableListOf<TileItem>()
+        for (item in items) {
+            if (item.id == folderId) {
+                updated.addAll(promotedChildren)
+            } else {
+                updated.add(item)
+            }
+        }
+        return pack(updated.mapIndexed { idx, tile -> tile.copy(sortOrder = idx) }, unitColumns)
+    }
+
+    /**
      * Reorders [childTileId] to [targetIndex] inside [folderId], normalizing child `sortOrder`
      * so both the expanded folder grid and the Start tile preview immediately reflect the new order.
      */

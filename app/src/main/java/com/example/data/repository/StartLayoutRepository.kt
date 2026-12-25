@@ -274,6 +274,13 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(updated)
     }
 
+    suspend fun ungroupFolder(folderId: String) {
+        val current = startItemsFlow.first()
+        val settings = settingsStore.settingsFlow.first()
+        val updated = TilePackingEngine.ungroupFolder(current, folderId, settings.unitColumns)
+        persistPackedLayout(updated)
+    }
+
     suspend fun reorderFolderChild(folderId: String, childTileId: String, targetIndex: Int) {
         val current = startItemsFlow.first()
         val settings = settingsStore.settingsFlow.first()

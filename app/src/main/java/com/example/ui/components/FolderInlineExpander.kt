@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Output
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
@@ -111,6 +112,7 @@ fun FolderInlineExpander(
     onCustomizeFolder: (String) -> Unit,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    onUngroupFolder: (String) -> Unit = {},
     onHeightChanged: (Int) -> Unit = {},
     contacts: List<ContactPreviewItem> = emptyList()
 ) {
@@ -283,6 +285,22 @@ fun FolderInlineExpander(
                                 .background(
                                     if (isTitleFocused) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                                 )
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            commitRename()
+                            focusManager.clearFocus()
+                            onUngroupFolder(folder.id)
+                        },
+                        modifier = Modifier.testTag("folder_ungroup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FolderOff,
+                            contentDescription = stringResource(R.string.folder_ungroup_action),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
