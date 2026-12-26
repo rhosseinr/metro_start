@@ -60,7 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -112,6 +114,7 @@ import com.example.domain.model.WallpaperMode
 import com.example.ui.components.FolderInlineExpander
 import com.example.ui.components.MetroGlassStyle
 import com.example.ui.components.MetroTileView
+import com.example.ui.components.MetroWin11Style
 import com.example.ui.components.SELECTED_TILE_OVERLAY_PAD_DP
 import com.example.ui.components.SelectedTileEditOverlay
 import com.example.ui.components.metroTopBarPadding
@@ -136,6 +139,7 @@ private class MaskTrackers {
 
 private data class TileCutoutEntry(
     val id: String,
+    val tileSize: TileSize,
     val animatedWidthPx: State<Float>,
     val animatedHeightPx: State<Float>,
     val animatedScale: State<Float>,
@@ -385,12 +389,26 @@ fun StartScreen(
                         val left = gridLeft + rawX + (cutoutW - scaledW) / 2f
                         val top = gridTop + rawOffset.y + (cutoutH - scaledH) / 2f
 
-                        drawRect(
-                            color = Color.Transparent,
-                            topLeft = Offset(left, top),
-                            size = Size(scaledW, scaledH),
-                            blendMode = BlendMode.Clear
-                        )
+                        val cutoutRadiusPx = MetroWin11Style.tileCornerRadius(
+                            cutout.tileSize,
+                            settings.windows11Mode
+                        ).toPx() * tileScale
+                        if (cutoutRadiusPx > 0f) {
+                            drawRoundRect(
+                                color = Color.Transparent,
+                                topLeft = Offset(left, top),
+                                size = Size(scaledW, scaledH),
+                                cornerRadius = CornerRadius(cutoutRadiusPx, cutoutRadiusPx),
+                                blendMode = BlendMode.Clear
+                            )
+                        } else {
+                            drawRect(
+                                color = Color.Transparent,
+                                topLeft = Offset(left, top),
+                                size = Size(scaledW, scaledH),
+                                blendMode = BlendMode.Clear
+                            )
+                        }
                     }
                 }
             } else {
@@ -433,8 +451,8 @@ fun StartScreen(
                 contentAlignment = Alignment.TopCenter
             ) {
                 val viewportHeightPx = with(density) { maxHeight.toPx() }
-            val sideMarginDp = 10.dp
-            val gutterDp = 4.dp
+            val sideMarginDp = if (settings.windows11Mode) 12.dp else 10.dp
+            val gutterDp = if (settings.windows11Mode) 6.dp else 4.dp
             val unitColumns = settings.unitColumns
             val maxGridWidthDp = maxWidth.coerceAtMost(600.dp)
             val usableWidthDp = (maxGridWidthDp - sideMarginDp * 2).coerceAtLeast(240.dp)
@@ -613,12 +631,13 @@ fun StartScreen(
                             ),
                             label = "dropSlotOffset"
                         )
+                        val slotShape = MetroWin11Style.tileShape(draggedPreviewTile.size, settings.windows11Mode)
                         Box(
                             modifier = Modifier
                                 .offset { animatedSlotOffset }
                                 .size(width = slotW, height = slotH)
-                                .background(accentColor.copy(alpha = 0.22f), RectangleShape)
-                                .border(2.dp, accentColor, RectangleShape)
+                                .background(accentColor.copy(alpha = 0.22f), slotShape)
+                                .border(2.dp, accentColor, slotShape)
                                 .zIndex(0f)
                                 .testTag("drag_drop_slot_indicator")
                         )
@@ -683,6 +702,7 @@ fun StartScreen(
                                 if (!isTransparentWidget) {
                                     tileCutouts[tile.id] = TileCutoutEntry(
                                         id = tile.id,
+                                        tileSize = tile.size,
                                         animatedWidthPx = animatedWidthPxState,
                                         animatedHeightPx = animatedHeightPxState,
                                         animatedScale = animatedCutoutScaleState,
@@ -710,6 +730,20 @@ fun StartScreen(
                             }
 
                             val payload = resolvePayloadForTile(tile, livePayloads)
+                            val folderUnreadCount = remember(tile, livePayloads) {
+                                if (tile.isFolder) {
+                                    com.example.domain.engine.UnreadNotificationClassifier.computeFolderUnreadCount(tile, livePayloads)
+                                } else {
+                                    0
+                                }
+                            }
+                            val folderBadgeSource = remember(tile, livePayloads) {
+                                if (tile.isFolder) {
+                                    com.example.domain.engine.UnreadNotificationClassifier.resolveFolderPrimarySource(tile, livePayloads)
+                                } else {
+                                    null
+                                }
+                            }
 
                             val cycleTileSize: () -> Unit = {
                                 val nextSize = when {
@@ -740,6 +774,8 @@ fun StartScreen(
                                 onCustomize = { onCustomizeTile(tile.id) },
                                 contacts = contacts,
                                 weatherSnapshot = weatherSnapshot,
+                                folderUnreadCount = folderUnreadCount,
+                                folderBadgeSource = folderBadgeSource,
                                 modifier = Modifier
                                     .offset { finalOffset }
                                     .size(width = animatedWidthDp, height = animatedHeightDp)
@@ -976,13 +1012,23 @@ fun StartScreen(
             // Authentic Windows 10 Mobile bottom bar slot: swaps smoothly between "All apps ->"
             // and the Edit Mode Done/hint bar with zero vertical jump of the tile grid.
             val isRtl = layoutDirection == LayoutDirection.Rtl
+            val isWin11Bar = settings.windows11Mode
+            val barShape = MetroWin11Style.panelShape(isWin11Bar)
+            val barControlShape = MetroWin11Style.controlShape(isWin11Bar)
             if (isEditMode) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
+                        .then(if (isWin11Bar) Modifier.padding(horizontal = 10.dp, vertical = 4.dp) else Modifier)
                         .heightIn(min = 48.dp)
-                        .background(Color.Black.copy(alpha = 0.72f), RectangleShape)
+                        .background(
+                            color = if (isWin11Bar) Color(0xD81F232C) else Color.Black.copy(alpha = 0.72f),
+                            shape = barShape
+                        )
+                        .then(
+                            if (isWin11Bar) Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), barShape) else Modifier
+                        )
                         .padding(start = 12.dp, end = 6.dp)
                         .testTag("edit_mode_bar"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1000,8 +1046,10 @@ fun StartScreen(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .background(Color.White.copy(alpha = 0.14f), RectangleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.45f), RectangleShape)
+                            .padding(vertical = if (isWin11Bar) 5.dp else 0.dp)
+                            .background(Color.White.copy(alpha = 0.14f), barControlShape)
+                            .border(1.dp, Color.White.copy(alpha = if (isWin11Bar) 0.28f else 0.45f), barControlShape)
+                            .clip(barControlShape)
                             .clickable(role = Role.Button, onClick = onOpenAddWidget)
                             .padding(horizontal = 10.dp)
                             .testTag("edit_mode_add_widget_button"),
@@ -1024,7 +1072,9 @@ fun StartScreen(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .background(accentColor, RectangleShape)
+                            .padding(vertical = if (isWin11Bar) 5.dp else 0.dp)
+                            .background(accentColor, barControlShape)
+                            .clip(barControlShape)
                             .clickable(role = Role.Button, onClick = onExitEditMode)
                             .padding(horizontal = 14.dp)
                             .testTag("edit_mode_done_button"),
@@ -1111,7 +1161,10 @@ fun StartScreen(
                         windowsStatusBarHeight = windowsStatusBarHeight
                     )
                     .padding(top = (pullProgress * 22f).dp)
-                    .background(accentColor.copy(alpha = 0.85f * pullProgress + 0.15f), RectangleShape)
+                    .background(
+                        accentColor.copy(alpha = 0.85f * pullProgress + 0.15f),
+                        MetroWin11Style.controlShape(settings.windows11Mode)
+                    )
                     .padding(horizontal = 14.dp, vertical = 4.dp)
                     .zIndex(15f)
             ) {
@@ -1131,9 +1184,17 @@ internal fun StartWallpaperLayer(
     settings: LauncherSettings,
     parallaxOffsetY: Float
 ) {
-    val isBlurEnabled = settings.glassModeEnabled && !settings.performanceMode
+    val isBlurEnabled = MetroWin11Style.isBackdropBlurEnabled(settings)
+    val effectiveBlurIntensity = MetroWin11Style.effectiveBackdropBlurIntensity(settings)
     val blurRadiusDp = if (isBlurEnabled) {
-        MetroGlassStyle.blurRadiusDp(settings.glassIntensity)
+        if (settings.windows11Mode && !settings.glassModeEnabled) {
+            MetroWin11Style.acrylicBlurRadiusDp(effectiveBlurIntensity)
+        } else {
+            maxOf(
+                if (settings.glassModeEnabled) MetroGlassStyle.blurRadiusDp(settings.glassIntensity) else 0.dp,
+                if (settings.windows11Mode) MetroWin11Style.acrylicBlurRadiusDp(settings.win11AcrylicBlurIntensity) else 0.dp
+            )
+        }
     } else {
         0.dp
     }
@@ -1148,7 +1209,7 @@ internal fun StartWallpaperLayer(
         }
 
     val renderBlurModifier = transformModifier.then(
-        if (isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (isBlurEnabled && blurRadiusDp > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Modifier.blur(
                 radius = blurRadiusDp,
                 edgeTreatment = BlurredEdgeTreatment.Rectangle
@@ -1162,7 +1223,7 @@ internal fun StartWallpaperLayer(
         WallpaperMode.BUILTIN_HERO -> {
             val blurred = rememberBlurredDrawableBitmap(
                 resId = R.drawable.img_wallpaper_hero,
-                intensity = settings.glassIntensity,
+                intensity = effectiveBlurIntensity,
                 enabled = isBlurEnabled
             )
             if (blurred != null) {
@@ -1184,7 +1245,7 @@ internal fun StartWallpaperLayer(
         WallpaperMode.BUILTIN_AURORA -> {
             val blurred = rememberBlurredDrawableBitmap(
                 resId = R.drawable.img_wallpaper_aurora,
-                intensity = settings.glassIntensity,
+                intensity = effectiveBlurIntensity,
                 enabled = isBlurEnabled
             )
             if (blurred != null) {
@@ -1206,7 +1267,7 @@ internal fun StartWallpaperLayer(
         WallpaperMode.BUILTIN_SUNSET -> {
             val blurred = rememberBlurredDrawableBitmap(
                 resId = R.drawable.img_wallpaper_sunset,
-                intensity = settings.glassIntensity,
+                intensity = effectiveBlurIntensity,
                 enabled = isBlurEnabled
             )
             if (blurred != null) {
@@ -1229,7 +1290,7 @@ internal fun StartWallpaperLayer(
             if (!settings.customWallpaperUri.isNullOrBlank()) {
                 val blurred = rememberBlurredUriBitmap(
                     uriString = settings.customWallpaperUri,
-                    intensity = settings.glassIntensity,
+                    intensity = effectiveBlurIntensity,
                     enabled = isBlurEnabled
                 )
                 if (blurred != null) {
@@ -1250,7 +1311,7 @@ internal fun StartWallpaperLayer(
             } else {
                 val blurred = rememberBlurredDrawableBitmap(
                     resId = R.drawable.img_wallpaper_hero,
-                    intensity = settings.glassIntensity,
+                    intensity = effectiveBlurIntensity,
                     enabled = isBlurEnabled
                 )
                 if (blurred != null) {
@@ -1273,7 +1334,7 @@ internal fun StartWallpaperLayer(
         WallpaperMode.SYSTEM_WALLPAPER -> {
             if (isBlurEnabled) {
                 val blurredSys = rememberBlurredSystemWallpaperBitmap(
-                    intensity = settings.glassIntensity,
+                    intensity = effectiveBlurIntensity,
                     enabled = true
                 )
                 if (blurredSys != null) {

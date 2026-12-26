@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Message
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallMissed
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
@@ -67,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,6 +85,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.icon.IconRenderConfig
 import com.example.data.icon.TileIconCache
 import com.example.data.weather.WeatherSnapshot
@@ -99,6 +105,7 @@ import com.example.domain.model.ContactPreviewItem
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTileAnimationType
 import com.example.domain.model.LiveTilePayload
+import com.example.domain.model.LiveTileSource
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
@@ -134,7 +141,9 @@ fun MetroTileView(
     modifier: Modifier = Modifier,
     contacts: List<ContactPreviewItem> = emptyList(),
     isDraggingInEdit: Boolean = false,
-    weatherSnapshot: WeatherSnapshot? = null
+    weatherSnapshot: WeatherSnapshot? = null,
+    folderUnreadCount: Int = 0,
+    folderBadgeSource: LiveTileSource? = null
 ) {
     val density = LocalDensity.current.density
     var pressTiltX by remember { mutableFloatStateOf(0f) }
@@ -220,6 +229,10 @@ fun MetroTileView(
         hasContacts = contacts.isNotEmpty()
     )
 
+    val isWin11 = settings.windows11Mode
+    val tileCorner = MetroWin11Style.tileCornerRadius(tile.size, isWin11)
+    val tileShape = MetroWin11Style.tileShape(tile.size, isWin11)
+
     val isHighlightedBorder = isDropFolderTarget || (isEditMode && isSelectedInEdit)
     val borderColor = when {
         isHighlightedBorder -> Color.White
@@ -267,19 +280,43 @@ fun MetroTileView(
                         pressTiltY = 0f
                     }
                 }
-                .background(tileSurfaceColor, RectangleShape)
+                .clip(tileShape)
+                .background(tileSurfaceColor, tileShape)
+                .then(
+                    if (isWin11 && !isWidgetTransparent) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.11f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.08f)
+                                )
+                            ),
+                            tileShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .then(
                     when {
-                        isHighlightedBorder -> Modifier.border(2.dp, Color.White, RectangleShape)
+                        isHighlightedBorder -> Modifier.border(2.dp, Color.White, tileShape)
                         isGlassTileSurface -> Modifier.border(
                             width = if (motion.pulseGlowAlpha > 0.05f) 1.5.dp else 1.dp,
                             brush = MetroGlassStyle.glassBorderBrush(
                                 intensity = settings.glassIntensity,
                                 highlighted = motion.pulseGlowAlpha > 0.45f
                             ),
-                            shape = RectangleShape
+                            shape = tileShape
                         )
-                        else -> Modifier.border(borderWidth, borderColor, RectangleShape)
+                        isWin11 && !isWidgetTransparent -> Modifier.border(
+                            width = if (motion.pulseGlowAlpha > 0.05f) 1.5.dp else 1.dp,
+                            brush = MetroWin11Style.tileBorderBrush(
+                                highlighted = motion.pulseGlowAlpha > 0.45f
+                            ),
+                            shape = tileShape
+                        )
+                        else -> Modifier.border(borderWidth, borderColor, tileShape)
                     }
                 )
                 .clipToBounds()
@@ -290,6 +327,7 @@ fun MetroTileView(
             if (isAcrylicOverlayTile) {
                 MetroGlassPaneOverlay(
                     intensity = settings.glassIntensity,
+                    cornerRadius = tileCorner,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -310,7 +348,8 @@ fun MetroTileView(
                     accentColorHex = settings.accentColorHex,
                     iconCache = iconCache,
                     iconRenderConfig = remember(settings) { IconRenderConfig.fromSettings(settings) },
-                    iconSizeScale = settings.iconScaleFor(tile.size)
+                    iconSizeScale = settings.iconScaleFor(tile.size),
+                    reserveForBadge = folderUnreadCount > 0 && !isEditMode && tile.size != TileSize.SMALL
                 )
 
                 tile.tileType == TileType.WIDGET && tile.widgetId >= 0 -> WidgetTileContent(
@@ -492,36 +531,92 @@ fun MetroTileView(
                 )
             }
 
-            // Corner badge only for special live faces that don't render StandardTileFrontFace
+            // Corner badge for special live faces AND aggregated unread badge for folder tiles
             val usesSpecialFrontFace = tile.tileType == TileType.CONTACT ||
                 tile.tileType == TileType.PHOTOS ||
                 tile.tileType == TileType.CLOCK ||
                 tile.tileType == TileType.WEATHER ||
                 tile.tileType == TileType.CALENDAR
-            val badgeCount = livePayload?.badgeCount ?: 0
-            if (usesSpecialFrontFace && badgeCount > 0 && !isEditMode && !tile.isFolder) {
+            val badgeCount = when {
+                tile.isFolder -> folderUnreadCount
+                else -> livePayload?.badgeCount ?: 0
+            }
+            val badgeSource = if (tile.isFolder) folderBadgeSource else livePayload?.source
+            val showCornerBadge = badgeCount > 0 && !isEditMode && (usesSpecialFrontFace || tile.isFolder)
+            if (showCornerBadge) {
                 val isExtraTiles = settings.mediumColumns >= 4
-                Text(
-                    text = formatBadgeCount(badgeCount),
-                    color = Color.White,
-                    style = TextStyle(
-                        fontSize = when {
-                            tile.size == TileSize.SMALL && isExtraTiles -> 9.5.sp
-                            tile.size == TileSize.SMALL -> 13.sp
-                            isExtraTiles -> 13.sp
-                            else -> 18.sp
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
-                    ),
+                val isSmallFolder = tile.isFolder && tile.size == TileSize.SMALL
+                val isMissedCall = badgeSource == LiveTileSource.PHONE
+                val isMessage = badgeSource == LiveTileSource.MESSAGES
+                val badgeCd = when (badgeSource) {
+                    LiveTileSource.PHONE -> stringResource(R.string.tile_badge_missed_call_cd, tile.label, badgeCount)
+                    LiveTileSource.MESSAGES -> stringResource(R.string.tile_badge_message_cd, tile.label, badgeCount)
+                    else -> stringResource(R.string.tile_badge_cd, tile.label, badgeCount)
+                }
+                val badgeShape = if (isWin11) RoundedCornerShape(999.dp) else RectangleShape
+                val badgeBg = when {
+                    isMissedCall -> Color(0xFFD83B3B)
+                    tile.isFolder && isWin11 -> Color.Black.copy(alpha = 0.68f)
+                    tile.isFolder -> Color.Black.copy(alpha = 0.62f)
+                    isWin11 -> Color.Black.copy(alpha = 0.56f)
+                    else -> Color.Black.copy(alpha = 0.42f)
+                }
+                val badgeAlign = if (isSmallFolder) Alignment.TopEnd else Alignment.BottomEnd
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(badgeAlign)
                         .padding(
-                            end = if (isExtraTiles) 4.dp else 8.dp,
-                            bottom = if (isExtraTiles) 3.dp else 6.dp
+                            top = if (isSmallFolder) 3.dp else 0.dp,
+                            end = if (isExtraTiles || isSmallFolder) 4.dp else 7.dp,
+                            bottom = if (isSmallFolder) 0.dp else if (isExtraTiles) 3.dp else 5.dp
                         )
-                        .testTag("tile_badge_${tile.id}")
-                )
+                        .background(badgeBg, badgeShape)
+                        .then(
+                            if (isWin11 && !isMissedCall) {
+                                Modifier.border(0.75.dp, Color.White.copy(alpha = 0.22f), badgeShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(
+                            horizontal = if (isSmallFolder || isExtraTiles) 4.dp else 6.dp,
+                            vertical = if (isSmallFolder || isExtraTiles) 1.dp else 2.dp
+                        )
+                        .semantics { contentDescription = badgeCd }
+                        .testTag("tile_badge_${tile.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (isMissedCall || (isMessage && !isSmallFolder)) {
+                        Icon(
+                            imageVector = if (isMissedCall) Icons.Default.CallMissed else Icons.AutoMirrored.Filled.Message,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(
+                                when {
+                                    isSmallFolder -> 9.dp
+                                    isExtraTiles -> 10.dp
+                                    else -> 12.dp
+                                }
+                            )
+                        )
+                    }
+                    Text(
+                        text = formatBadgeCount(badgeCount),
+                        color = Color.White,
+                        style = TextStyle(
+                            fontSize = when {
+                                tile.size == TileSize.SMALL && isExtraTiles -> 9.5.sp
+                                tile.size == TileSize.SMALL -> 11.sp
+                                isExtraTiles -> 11.5.sp
+                                else -> 13.sp
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
 
         }
@@ -693,17 +788,90 @@ private fun StandardTileFrontFace(
                     )
                 }
                 Spacer(Modifier.width(pairSpacing))
-                Text(
-                    text = badgeText,
-                    color = Color.White,
-                    style = TextStyle(
-                        fontSize = countFontSize,
-                        fontWeight = if (tile.size == TileSize.SMALL) FontWeight.SemiBold else FontWeight.Light,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.testTag("tile_badge_${tile.id}")
-                )
+                val isMissedCall = payload?.source == LiveTileSource.PHONE
+                val isMessage = payload?.source == LiveTileSource.MESSAGES
+                val badgeCd = when (payload?.source) {
+                    LiveTileSource.PHONE -> stringResource(R.string.tile_badge_missed_call_cd, tile.label, badgeCount)
+                    LiveTileSource.MESSAGES -> stringResource(R.string.tile_badge_message_cd, tile.label, badgeCount)
+                    else -> stringResource(R.string.tile_badge_cd, tile.label, badgeCount)
+                }
+                val isWin11Badge = com.example.ui.theme.LocalIsWindows11.current
+                val pillShape = if (isWin11Badge) RoundedCornerShape(999.dp) else RectangleShape
+                if (isMissedCall) {
+                    Row(
+                        modifier = Modifier
+                            .background(Color(0xFFD83B3B), pillShape)
+                            .padding(
+                                horizontal = if (tile.size == TileSize.SMALL) 3.dp else 6.dp,
+                                vertical = if (tile.size == TileSize.SMALL) 1.dp else 2.dp
+                            )
+                            .semantics { contentDescription = badgeCd }
+                            .testTag("tile_badge_${tile.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (tile.size != TileSize.SMALL) {
+                            Icon(
+                                imageVector = Icons.Default.CallMissed,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isCompact) 12.dp else 15.dp)
+                            )
+                        }
+                        Text(
+                            text = badgeText,
+                            color = Color.White,
+                            style = TextStyle(
+                                fontSize = if (tile.size == TileSize.SMALL) countFontSize * 0.85f else countFontSize * 0.82f,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                } else if (isWin11Badge) {
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                if (isMessage) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.22f),
+                                pillShape
+                            )
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), pillShape)
+                            .padding(
+                                horizontal = if (tile.size == TileSize.SMALL) 3.5.dp else 7.dp,
+                                vertical = if (tile.size == TileSize.SMALL) 1.dp else 2.dp
+                            )
+                            .semantics { contentDescription = badgeCd }
+                            .testTag("tile_badge_${tile.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = Color.White,
+                            style = TextStyle(
+                                fontSize = if (tile.size == TileSize.SMALL) countFontSize * 0.88f else countFontSize * 0.84f,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Text(
+                        text = badgeText,
+                        color = Color.White,
+                        style = TextStyle(
+                            fontSize = countFontSize,
+                            fontWeight = if (tile.size == TileSize.SMALL) FontWeight.SemiBold else FontWeight.Light,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .semantics { contentDescription = badgeCd }
+                            .testTag("tile_badge_${tile.id}")
+                    )
+                }
             }
         } else {
             if (loaded != null) {
@@ -729,10 +897,11 @@ private fun StandardTileFrontFace(
         }
 
         if (showLabel) {
-            TileBottomLabel(
+            UnifiedTileBottomLabel(
                 text = tile.label,
-                isSmall = tile.size == TileSize.SMALL,
-                isCompact = isCompact
+                tileSize = tile.size,
+                isCompact = isCompact,
+                reserveForBadge = false
             )
         }
     }
@@ -764,83 +933,114 @@ private fun LiveTileBackFace(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad),
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(
+                    start = pad,
+                    top = pad,
+                    end = pad,
+                    bottom = if (showBottomLabel) 20.dp else pad
+                ),
+            verticalArrangement = Arrangement.Top
         ) {
-            Column {
+            Text(
+                text = if (tile.size == TileSize.SMALL) smallPrimaryText else payload.title.ifBlank { tile.label },
+                color = Color.White,
+                fontSize = when {
+                    tile.size == TileSize.SMALL && isVeryCompact -> 8.5.sp
+                    tile.size == TileSize.SMALL -> 10.sp
+                    isCompact || isWideCompact -> 11.5.sp
+                    else -> 15.sp
+                },
+                lineHeight = when {
+                    tile.size == TileSize.SMALL && isVeryCompact -> 10.sp
+                    tile.size == TileSize.SMALL -> 12.sp
+                    isCompact || isWideCompact -> 13.5.sp
+                    else -> 18.sp
+                },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = if (tile.size == TileSize.SMALL) 3 else if (isCompact) 1 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (payload.body.isNotBlank() && tile.size != TileSize.SMALL) {
+                Spacer(Modifier.height(if (isCompact || isWideCompact) 2.dp else 3.dp))
                 Text(
-                    text = if (tile.size == TileSize.SMALL) smallPrimaryText else payload.title.ifBlank { tile.label },
-                    color = Color.White,
-                    fontSize = when {
-                        tile.size == TileSize.SMALL && isVeryCompact -> 8.5.sp
-                        tile.size == TileSize.SMALL -> 10.sp
-                        isCompact || isWideCompact -> 11.5.sp
-                        else -> 15.sp
+                    text = payload.body,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = if (isCompact || isWideCompact) 9.5.sp else 12.sp,
+                    lineHeight = if (isCompact || isWideCompact) 12.sp else 16.sp,
+                    maxLines = when {
+                        tile.size == TileSize.LARGE && isCompact -> 4
+                        tile.size == TileSize.LARGE -> 6
+                        isCompact || isWideCompact -> 2
+                        else -> 3
                     },
-                    lineHeight = when {
-                        tile.size == TileSize.SMALL && isVeryCompact -> 10.sp
-                        tile.size == TileSize.SMALL -> 12.sp
-                        isCompact || isWideCompact -> 13.5.sp
-                        else -> 18.sp
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = if (tile.size == TileSize.SMALL) 3 else if (isCompact) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (payload.body.isNotBlank() && tile.size != TileSize.SMALL) {
-                    Spacer(Modifier.height(if (isCompact || isWideCompact) 2.dp else 3.dp))
-                    Text(
-                        text = payload.body,
-                        color = Color.White.copy(alpha = 0.88f),
-                        fontSize = if (isCompact || isWideCompact) 9.5.sp else 12.sp,
-                        lineHeight = if (isCompact || isWideCompact) 12.sp else 16.sp,
-                        maxLines = when {
-                            tile.size == TileSize.LARGE && isCompact -> 4
-                            tile.size == TileSize.LARGE -> 6
-                            isCompact || isWideCompact -> 2
-                            else -> 3
-                        },
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (payload.subtitle.isNotBlank() && tile.size != TileSize.SMALL && !isCompact) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = payload.subtitle,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = if (isWideCompact) 9.sp else 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            if (showBottomLabel) {
+            if (payload.subtitle.isNotBlank() && tile.size != TileSize.SMALL && !isCompact) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = payload.subtitle,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = if (isWideCompact) 9.sp else 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (showBottomLabel) {
+            UnifiedTileBottomLabel(
+                text = tile.label,
+                tileSize = tile.size,
+                isCompact = isCompact || isWideCompact,
+                color = Color.White.copy(alpha = 0.90f),
+                reserveForBadge = badgeText != null
+            )
+            if (badgeText != null) {
+                val isMissedCallBack = payload.source == LiveTileSource.PHONE
+                val isMessageBack = payload.source == LiveTileSource.MESSAGES
+                val isWin11Back = com.example.ui.theme.LocalIsWindows11.current
+                val backBadgeShape = if (isWin11Back) RoundedCornerShape(999.dp) else RectangleShape
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = TileLabelMetrics.startInset(tile.size == TileSize.SMALL, isCompact || isWideCompact),
+                            bottom = TileLabelMetrics.bottomInset(tile.size == TileSize.SMALL, isCompact || isWideCompact)
+                        )
+                        .then(
+                            if (isMissedCallBack) {
+                                Modifier
+                                    .background(Color(0xFFD83B3B), backBadgeShape)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            } else if (isWin11Back) {
+                                Modifier
+                                    .background(Color.Black.copy(alpha = 0.28f), backBadgeShape)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(
-                        text = tile.label,
-                        color = Color.White.copy(alpha = 0.82f),
-                        fontSize = if (isCompact || isWideCompact) 9.sp else 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (badgeText != null) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = badgeText,
-                            color = Color.White,
-                            style = TextStyle(
-                                fontSize = if (isCompact || isWideCompact) 10.sp else 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            maxLines = 1
+                    if (isMissedCallBack || isMessageBack) {
+                        Icon(
+                            imageVector = if (isMissedCallBack) Icons.Default.CallMissed else Icons.AutoMirrored.Filled.Message,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(if (isCompact || isWideCompact) 9.dp else 11.dp)
                         )
                     }
+                    Text(
+                        text = badgeText,
+                        color = Color.White,
+                        style = TextStyle(
+                            fontSize = if (isCompact || isWideCompact) 10.sp else 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -1171,28 +1371,6 @@ fun SelectedTileEditOverlay(
     }
 }
 
-@Composable
-private fun BoxScope.TileBottomLabel(text: String, isSmall: Boolean, isCompact: Boolean = false) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = when {
-            isSmall -> 10.sp
-            isCompact -> 10.sp
-            else -> 12.sp
-        },
-        fontWeight = FontWeight.Normal,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(
-                start = if (isCompact) 5.dp else 7.dp,
-                end = if (isCompact) 14.dp else 24.dp,
-                bottom = if (isCompact) 3.dp else 5.dp
-            )
-    )
-}
 
 fun fallbackMetroIcon(tile: TileItem): ImageVector {
     val hint = "${tile.tileType.name} ${tile.packageName} ${tile.label}".lowercase()

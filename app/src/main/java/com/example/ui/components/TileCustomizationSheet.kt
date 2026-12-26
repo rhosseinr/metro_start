@@ -183,12 +183,13 @@ fun TileCustomizationDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val chipShape = MetroWin11Style.controlShape(com.example.ui.theme.LocalIsWindows11.current)
                 allowedSizes.forEach { sz ->
                     val active = sz == tile.size
                     Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainer, chipShape)
                             .clickable { onResize(sz) }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .testTag("customize_size_${sz.name.lowercase()}"),
@@ -219,11 +220,12 @@ fun TileCustomizationDialog(
                 Spacer(Modifier.height(8.dp))
 
                 // Live Start tile preview card
+                val cardShape = MetroWin11Style.cardShape(com.example.ui.theme.LocalIsWindows11.current)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, cardShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

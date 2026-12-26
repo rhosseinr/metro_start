@@ -123,9 +123,9 @@ enum class SettingsSubcategory(
     COLORS_THEME(
         category = SettingsCategory.PERSONALIZATION,
         title = "Colors & theme",
-        description = "Dark or Light mode, Material You, 48 Windows accents, and tile colors",
+        description = "Windows 10 / 11 style, Dark or Light mode, accents, and tile colors",
         icon = Icons.Outlined.ColorLens,
-        searchKeywords = listOf("accent", "color", "dynamic", "material you", "monet", "wallpaper color", "داینامیک", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple", "رنگ", "تم", "شخصی سازی"),
+        searchKeywords = listOf("accent", "color", "dynamic", "material you", "monet", "wallpaper color", "داینامیک", "palette", "swatch", "theme", "dark", "light", "auto", "blue", "red", "green", "gold", "purple", "رنگ", "تم", "شخصی سازی", "windows 11", "win11", "win 11", "fluent", "mica", "rounded", "ویندوز 11", "ویندوز ۱۱", "گرد"),
         personalizationGroup = PersonalizationGroup.APPEARANCE
     ),
     BACKGROUND_GLASS(

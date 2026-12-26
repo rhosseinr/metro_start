@@ -446,9 +446,18 @@ class MetroLauncherEnginesTest {
         assertTrue(personalizationSubs.all { it.personalizationGroup != null })
 
         assertEquals(com.example.domain.model.ClockTileStyle.FLIP_HYBRID, LauncherSettings().clockTileStyle)
+        assertFalse(LauncherSettings().windows11Mode)
         assertTrue(
             com.example.ui.screens.SettingsSubcategory.CLOCK_TILE in
                 com.example.ui.screens.SettingsSearchIndex.search("ساعت")
+        )
+        assertTrue(
+            com.example.ui.screens.SettingsSubcategory.COLORS_THEME in
+                com.example.ui.screens.SettingsSearchIndex.search("win11")
+        )
+        assertTrue(
+            com.example.ui.screens.SettingsSubcategory.COLORS_THEME in
+                com.example.ui.screens.SettingsSearchIndex.search("ویندوز ۱۱")
         )
     }
 
@@ -473,5 +482,230 @@ class MetroLauncherEnginesTest {
             LiveTileAnimationType.FLIP_3D,
             resolveEffectiveLiveTileAnimation(msgTile, notifPayload, LiveTileEffectMode.WINDOWS_MIXED)
         )
+    }
+
+    @Test
+    fun `UnreadNotificationClassifier classifies messages missed calls and app notifications accurately`() {
+        val classify = com.example.domain.engine.UnreadNotificationClassifier::classifyCategory
+        val cat = com.example.domain.model.NotificationCategory.values()
+        assertEquals(3, cat.size)
+
+        // Messages via Android category, email, and package hints
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MESSAGE,
+            classify("com.example.customchat", "Ali", "Hey!", "msg")
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MESSAGE,
+            classify("com.google.android.gm", "Invoice", "Attached PDF", "email")
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MESSAGE,
+            classify("org.telegram.messenger", "Sara", "See you soon", null)
+        )
+
+        // Missed calls via Android category and English/Persian keywords
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MISSED_CALL,
+            classify("com.google.android.dialer", "Mom", "1 missed call", "missed_call")
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MISSED_CALL,
+            classify("com.android.server.telecom", "Unknown", "Missed voice call", null)
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.MISSED_CALL,
+            classify("com.android.dialer", "علی", "تماس از دست رفته", null)
+        )
+
+        // Ongoing calls and promos stay general app notifications
+        assertEquals(
+            com.example.domain.model.NotificationCategory.APP,
+            classify("com.google.android.dialer", "Ongoing call", "01:23", "call")
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.APP,
+            classify("com.whatsapp", "Backup complete", "Finished", "progress")
+        )
+        assertEquals(
+            com.example.domain.model.NotificationCategory.APP,
+            classify("com.example.news", "Breaking", "Headline", null)
+        )
+    }
+
+    @Test
+    fun `UnreadNotificationClassifier deduplicates summaries and reconciles unread totals and folders`() {
+        val raw = listOf(
+            // Self notification should be ignored
+            com.example.domain.engine.RawNotificationEntry(
+                key = "self1",
+                packageName = "com.example.metrostart",
+                appName = "MetroStart",
+                title = "Internal",
+                text = "Ignore"
+            ),
+            // Messaging app with group summary carrying total = 5 + 2 child notifications
+            com.example.domain.engine.RawNotificationEntry(
+                key = "wa_sum",
+                packageName = "com.whatsapp",
+                appName = "WhatsApp",
+                title = "5 new messages",
+                text = "2 chats",
+                androidCategory = "msg",
+                number = 5,
+                isGroupSummary = true,
+                postTimeMillis = 100L
+            ),
+            com.example.domain.engine.RawNotificationEntry(
+                key = "wa_1",
+                packageName = "com.whatsapp",
+                appName = "WhatsApp",
+                title = "Ali",
+                text = "Salam",
+                androidCategory = "msg",
+                number = 3,
+                postTimeMillis = 200L
+            ),
+            com.example.domain.engine.RawNotificationEntry(
+                key = "wa_2",
+                packageName = "com.whatsapp",
+                appName = "WhatsApp",
+                title = "Sara",
+                text = "Khubi?",
+                androidCategory = "msg",
+                number = 2,
+                postTimeMillis = 150L
+            ),
+            // Orphan group summary (no children) should still be preserved
+            com.example.domain.engine.RawNotificationEntry(
+                key = "call_sum",
+                packageName = "com.google.android.dialer",
+                appName = "Phone",
+                title = "2 missed calls",
+                text = "Mom, Dad",
+                androidCategory = "missed_call",
+                number = 2,
+                isGroupSummary = true,
+                postTimeMillis = 300L
+            ),
+            // General app notification
+            com.example.domain.engine.RawNotificationEntry(
+                key = "news_1",
+                packageName = "com.example.news",
+                appName = "News",
+                title = "Top Story",
+                text = "Read more",
+                number = 1,
+                postTimeMillis = 50L
+            )
+        )
+
+        val processed = com.example.domain.engine.UnreadNotificationClassifier.process(
+            entries = raw,
+            selfPackageName = "com.example.metrostart"
+        )
+
+        // WhatsApp hides redundant summary row but keeps total count 5
+        val waGroup = processed.groups.first { it.packageName == "com.whatsapp" }
+        assertEquals(2, waGroup.notifications.size)
+        assertEquals(5, waGroup.unreadCount)
+        assertEquals(5, processed.badges["com.whatsapp"])
+        assertEquals(com.example.domain.model.LiveTileSource.MESSAGES, processed.payloads["com.whatsapp"]?.source)
+
+        // Dialer orphan summary preserved with 2 missed calls
+        val phoneGroup = processed.groups.first { it.packageName == "com.google.android.dialer" }
+        assertEquals(1, phoneGroup.notifications.size)
+        assertEquals(2, phoneGroup.unreadCount)
+        assertEquals(com.example.domain.model.LiveTileSource.PHONE, processed.payloads["com.google.android.dialer"]?.source)
+
+        // UnreadSummary sums accurately across all 3 categories
+        assertEquals(5, processed.summary.messages)
+        assertEquals(2, processed.summary.missedCalls)
+        assertEquals(1, processed.summary.appNotifications)
+        assertEquals(8, processed.summary.total)
+
+        // Folder aggregation deduplicates duplicate child packages and prioritizes PHONE
+        val folder = TileItem(
+            id = "folder_comm",
+            packageName = "",
+            className = "",
+            label = "Social",
+            size = TileSize.MEDIUM,
+            row = 0,
+            col = 0,
+            tileType = TileType.FOLDER,
+            folderChildren = listOf(
+                tile("c1", TileSize.MEDIUM).copy(packageName = "com.whatsapp"),
+                tile("c2", TileSize.MEDIUM).copy(packageName = "com.whatsapp"),
+                tile("c3", TileSize.MEDIUM).copy(packageName = "com.google.android.dialer")
+            )
+        )
+        assertEquals(
+            7,
+            com.example.domain.engine.UnreadNotificationClassifier.computeFolderUnreadCount(folder, processed.payloads)
+        )
+        assertEquals(
+            com.example.domain.model.LiveTileSource.PHONE,
+            com.example.domain.engine.UnreadNotificationClassifier.resolveFolderPrimarySource(folder, processed.payloads)
+        )
+    }
+
+    @Test
+    fun `UnreadNotificationClassifier avoids double counting mirrored notification numbers`() {
+        val mirrored = listOf(
+            com.example.domain.engine.RawNotificationEntry(
+                key = "m1",
+                packageName = "com.example.mail",
+                appName = "Mail",
+                title = "A",
+                text = "1",
+                androidCategory = "email",
+                number = 4,
+                postTimeMillis = 200L
+            ),
+            com.example.domain.engine.RawNotificationEntry(
+                key = "m2",
+                packageName = "com.example.mail",
+                appName = "Mail",
+                title = "B",
+                text = "2",
+                androidCategory = "email",
+                number = 4,
+                postTimeMillis = 100L
+            )
+        )
+        val processed = com.example.domain.engine.UnreadNotificationClassifier.process(mirrored, "self")
+        assertEquals(4, processed.badges["com.example.mail"])
+        assertEquals(4, processed.summary.messages)
+    }
+
+    @Test
+    fun `MetroWin11Style acrylic blur helpers scale cleanly and respect performance mode`() {
+        val defaultSettings = LauncherSettings()
+        assertEquals(0.60f, defaultSettings.win11AcrylicBlurIntensity, 0.001f)
+        assertFalse(com.example.ui.components.MetroWin11Style.isAcrylicActive(defaultSettings))
+
+        val win11Zero = LauncherSettings(windows11Mode = true, win11AcrylicBlurIntensity = 0f)
+        assertFalse(com.example.ui.components.MetroWin11Style.isAcrylicActive(win11Zero))
+        assertEquals(0f, com.example.ui.components.MetroWin11Style.acrylicBlurRadiusDp(0f).value, 0.001f)
+        assertEquals(0, com.example.ui.components.MetroWin11Style.acrylicBlurRadiusPx(0f, 3f))
+
+        val win11Full = LauncherSettings(windows11Mode = true, win11AcrylicBlurIntensity = 1.0f)
+        assertTrue(com.example.ui.components.MetroWin11Style.isAcrylicActive(win11Full))
+        assertTrue(com.example.ui.components.MetroWin11Style.isBackdropBlurEnabled(win11Full))
+        assertEquals(1.0f, com.example.ui.components.MetroWin11Style.effectiveBackdropBlurIntensity(win11Full), 0.001f)
+        assertTrue(
+            com.example.ui.components.MetroWin11Style.acrylicBlurRadiusDp(1.0f) >
+                com.example.ui.components.MetroWin11Style.acrylicBlurRadiusDp(0.3f)
+        )
+        assertTrue(
+            com.example.ui.components.MetroWin11Style.acrylicBlurRadiusPx(1.0f, 2f) >
+                com.example.ui.components.MetroWin11Style.acrylicBlurRadiusPx(0.3f, 2f)
+        )
+
+        val win11Perf = win11Full.copy(performanceMode = true)
+        assertFalse(com.example.ui.components.MetroWin11Style.isAcrylicActive(win11Perf))
+        assertFalse(com.example.ui.components.MetroWin11Style.isBackdropBlurEnabled(win11Perf))
+        assertEquals(0f, com.example.ui.components.MetroWin11Style.effectiveBackdropBlurIntensity(win11Perf), 0.001f)
     }
 }

@@ -307,6 +307,7 @@ fun PeopleLiveTileFrontFace(
         if (showLabel && tile.size != TileSize.SMALL) {
             PeopleSubtleCornerLabel(
                 label = tile.label,
+                tileSize = tile.size,
                 isCompact = isCompact || (tile.size == TileSize.WIDE && maxHeight < 100.dp)
             )
         }
@@ -406,6 +407,7 @@ fun PeoplePlaceholderFrontFace(
         if (showLabel && tile.size != TileSize.SMALL) {
             PeopleSubtleCornerLabel(
                 label = tile.label,
+                tileSize = tile.size,
                 isCompact = isCompact || (tile.size == TileSize.WIDE && maxHeight < 100.dp)
             )
         }
@@ -581,7 +583,11 @@ private fun PeopleBubbleLattice(
  * with only a feather-light text shadow and ultra-subtle corner fade so contact faces stay bright.
  */
 @Composable
-private fun BoxScope.PeopleSubtleCornerLabel(label: String, isCompact: Boolean) {
+private fun BoxScope.PeopleSubtleCornerLabel(
+    label: String,
+    tileSize: TileSize,
+    isCompact: Boolean
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -593,27 +599,12 @@ private fun BoxScope.PeopleSubtleCornerLabel(label: String, isCompact: Boolean) 
                 )
             )
     )
-    Text(
+    UnifiedTileBottomLabel(
         text = label,
-        color = Color.White,
-        style = TextStyle(
-            fontSize = if (isCompact) 9.5.sp else 11.5.sp,
-            fontWeight = FontWeight.Normal,
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.55f),
-                offset = Offset(0f, 1f),
-                blurRadius = 3f
-            )
-        ),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(
-                start = if (isCompact) 5.dp else 7.dp,
-                end = if (isCompact) 16.dp else 22.dp,
-                bottom = if (isCompact) 2.5.dp else 4.dp
-            )
+        tileSize = tileSize,
+        isCompact = isCompact,
+        withShadow = true,
+        reserveForBadge = false
     )
 }
 

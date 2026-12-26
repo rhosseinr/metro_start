@@ -9,12 +9,13 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.example.domain.model.ActionCenterNotification
-import com.example.domain.model.LiveTileAnimationType
+import com.example.domain.engine.RawNotificationEntry
+import com.example.domain.engine.UnreadNotificationClassifier
 import com.example.domain.model.LiveTilePayload
-import com.example.domain.model.LiveTileSource
 import com.example.domain.model.MediaNowPlaying
 import com.example.domain.model.NotificationGroup
+import com.example.domain.model.PackageBadgeInfo
+import com.example.domain.model.UnreadSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,12 @@ object NotificationBridge {
     private val _badgeCountsByPackage = MutableStateFlow<Map<String, Int>>(emptyMap())
     val badgeCountsByPackage: StateFlow<Map<String, Int>> = _badgeCountsByPackage.asStateFlow()
 
+    private val _packageBadges = MutableStateFlow<Map<String, PackageBadgeInfo>>(emptyMap())
+    val packageBadges: StateFlow<Map<String, PackageBadgeInfo>> = _packageBadges.asStateFlow()
+
+    private val _unreadSummary = MutableStateFlow(UnreadSummary())
+    val unreadSummary: StateFlow<UnreadSummary> = _unreadSummary.asStateFlow()
+
     private val _latestPayloadsByPackage = MutableStateFlow<Map<String, LiveTilePayload>>(emptyMap())
     val latestPayloadsByPackage: StateFlow<Map<String, LiveTilePayload>> = _latestPayloadsByPackage.asStateFlow()
 
@@ -49,16 +56,25 @@ object NotificationBridge {
     internal fun detach() {
         serviceRef = null
         _isConnected.value = false
+        _notificationGroups.value = emptyList()
+        _badgeCountsByPackage.value = emptyMap()
+        _packageBadges.value = emptyMap()
+        _unreadSummary.value = UnreadSummary()
+        _latestPayloadsByPackage.value = emptyMap()
     }
 
     internal fun publishNotifications(
         groups: List<NotificationGroup>,
         badges: Map<String, Int>,
-        payloads: Map<String, LiveTilePayload>
+        packageBadges: Map<String, PackageBadgeInfo>,
+        payloads: Map<String, LiveTilePayload>,
+        summary: UnreadSummary
     ) {
         _notificationGroups.value = groups
         _badgeCountsByPackage.value = badges
+        _packageBadges.value = packageBadges
         _latestPayloadsByPackage.value = payloads
+        _unreadSummary.value = summary
     }
 
     internal fun publishMedia(media: MediaNowPlaying?) {
@@ -69,6 +85,11 @@ object NotificationBridge {
         serviceRef?.get()?.cancelNotificationSafely(key)
     }
 
+    fun dismissNotifications(keys: Collection<String>) {
+        val service = serviceRef?.get() ?: return
+        keys.forEach { key -> service.cancelNotificationSafely(key) }
+    }
+
     fun clearAllNotifications() {
         serviceRef?.get()?.cancelAllSafely()
     }
@@ -76,8 +97,8 @@ object NotificationBridge {
 
 /**
  * Event-driven NotificationListenerService powering:
- * - Action Center grouped notifications with swipe-to-dismiss and Clear All
- * - Per-app Live Tile notification flips and badge counts (including Missed Calls & Unread SMS)
+ * - Action Center grouped notifications with live category unread counts (Messages, Missed calls, Apps)
+ * - Per-app and folder Live Tile notification flips and badge counts
  * - Music Now Playing via MediaSessionManager
  */
 class MetroNotificationListener : NotificationListenerService() {
@@ -119,72 +140,54 @@ class MetroNotificationListener : NotificationListenerService() {
     private fun refreshNotifications() {
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         val pm = packageManager
+        val appNameCache = mutableMapOf<String, String>()
 
-        val mapped = active
-            .filter { sbn ->
-                val flags = sbn.notification.flags
-                val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
-                !isGroupSummary && sbn.packageName != packageName
-            }
-            .mapNotNull { sbn ->
-                val extras = sbn.notification.extras
-                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-                val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-                    ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-                    ?: ""
-                if (title.isBlank() && text.isBlank()) return@mapNotNull null
+        val rawEntries = active.map { sbn ->
+            val notification = sbn.notification
+            val extras = notification.extras
+            val flags = notification.flags
+            val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
 
-                val appName = runCatching {
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+                ?: ""
+
+            val appName = appNameCache.getOrPut(sbn.packageName) {
+                runCatching {
                     val info = pm.getApplicationInfo(sbn.packageName, 0)
                     pm.getApplicationLabel(info).toString()
                 }.getOrDefault(sbn.packageName)
-
-                ActionCenterNotification(
-                    key = sbn.key,
-                    packageName = sbn.packageName,
-                    appName = appName,
-                    title = title,
-                    text = text,
-                    postTimeMillis = sbn.postTime,
-                    isClearable = sbn.isClearable
-                )
             }
-            .sortedByDescending { it.postTimeMillis }
 
-        val grouped = mapped
-            .groupBy { it.packageName }
-            .map { (pkg, list) ->
-                NotificationGroup(
-                    packageName = pkg,
-                    appName = list.first().appName,
-                    notifications = list
-                )
-            }
-            .sortedByDescending { it.notifications.firstOrNull()?.postTimeMillis ?: 0L }
-
-        val badges = grouped.associate { it.packageName to it.notifications.size }
-
-        val payloads = grouped.associate { group ->
-            val latest = group.notifications.first()
-            val pkg = group.packageName
-            val source = when {
-                pkg.contains("dialer", true) || pkg.contains("telecom", true) -> LiveTileSource.PHONE
-                pkg.contains("messaging", true) || pkg.contains("sms", true) || pkg.contains("mms", true) -> LiveTileSource.MESSAGES
-                else -> LiveTileSource.NOTIFICATION
-            }
-            pkg to LiveTilePayload(
-                key = pkg,
-                title = latest.title.ifBlank { group.appName },
-                body = latest.text,
-                subtitle = if (group.notifications.size > 1) "+${group.notifications.size - 1} more" else "",
-                badgeCount = group.notifications.size,
-                animationType = LiveTileAnimationType.FLIP_3D,
-                source = source,
-                timestampMillis = latest.postTimeMillis
+            RawNotificationEntry(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                appName = appName,
+                title = title,
+                text = text,
+                androidCategory = notification.category,
+                number = notification.number.coerceAtLeast(0),
+                isGroupSummary = isGroupSummary,
+                postTimeMillis = sbn.postTime,
+                isClearable = sbn.isClearable
             )
         }
 
-        NotificationBridge.publishNotifications(grouped, badges, payloads)
+        val processed = UnreadNotificationClassifier.process(
+            entries = rawEntries,
+            selfPackageName = packageName
+        )
+
+        NotificationBridge.publishNotifications(
+            groups = processed.groups,
+            badges = processed.badges,
+            packageBadges = processed.packageBadges,
+            payloads = processed.payloads,
+            summary = processed.summary
+        )
     }
 
     private fun registerMediaObserver() {

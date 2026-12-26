@@ -172,6 +172,8 @@ fun FolderInlineExpander(
             val previewCount = folder.folderPreviewStyle.maxPreviewItems.coerceAtMost(children.size)
 
             val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
+            val isWin11 = settings.windows11Mode
+            val trayShape = MetroWin11Style.panelShape(isWin11)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,16 +186,21 @@ fun FolderInlineExpander(
                                         baseColor = MaterialTheme.colorScheme.surfaceVariant,
                                         intensity = settings.glassIntensity
                                     ),
-                                    RectangleShape
+                                    trayShape
                                 )
                                 .metroGlassBorder(
                                     intensity = settings.glassIntensity,
-                                    width = 1.dp
+                                    width = 1.dp,
+                                    shape = trayShape
                                 )
                         } else {
                             Modifier
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f), RectangleShape)
-                                .border(1.dp, accent.copy(alpha = 0.78f), RectangleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f), trayShape)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isWin11) Color.White.copy(alpha = 0.16f) else accent.copy(alpha = 0.78f),
+                                    shape = trayShape
+                                )
                         }
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp)

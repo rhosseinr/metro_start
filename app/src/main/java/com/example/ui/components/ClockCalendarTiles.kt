@@ -243,68 +243,66 @@ private fun CalendarSmallFace(
     showLabel: Boolean,
     label: String
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = if (isVeryCompact) 2.dp else 3.dp, vertical = if (isVeryCompact) 1.5.dp else 2.dp)
-    ) {
-        // Subtle top weekday bar matching a refined Metro date leaf
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = if (isVeryCompact) 1.5.dp else 4.dp)
-                .fillMaxWidth()
-                .background(Color.White.copy(alpha = 0.14f))
-                .padding(vertical = if (isVeryCompact) 0.5.dp else 1.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(horizontal = if (isVeryCompact) 2.dp else 3.dp, vertical = if (isVeryCompact) 1.5.dp else 2.dp)
         ) {
-            Text(
-                text = snap.weekdayShort.take(3),
-                color = Color.White.copy(alpha = 0.92f),
-                fontSize = if (isVeryCompact) 6.5.sp else 9.sp,
-                lineHeight = if (isVeryCompact) 8.sp else 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(top = if (isVeryCompact) 10.dp else 11.dp, bottom = if (showLabel) 10.dp else 0.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = snap.dayNumberText,
-                color = Color.White,
-                style = TextStyle(
-                    fontSize = if (isVeryCompact) 16.sp else 23.sp,
-                    lineHeight = if (isVeryCompact) 16.sp else 24.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFeatureSettings = TABULAR_NUMERALS
-                ),
-                maxLines = 1
-            )
-            if (hasEvent) {
-                Box(
-                    modifier = Modifier
-                        .size(if (isVeryCompact) 3.dp else 4.dp)
-                        .background(Color.White, CircleShape)
+            // Subtle top weekday bar matching a refined Metro date leaf
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (isVeryCompact) 1.5.dp else 4.dp)
+                    .fillMaxWidth()
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(vertical = if (isVeryCompact) 0.5.dp else 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = snap.weekdayShort.take(3),
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = if (isVeryCompact) 6.5.sp else 9.sp,
+                    lineHeight = if (isVeryCompact) 8.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1
                 )
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = if (isVeryCompact) 10.dp else 11.dp, bottom = if (showLabel) 10.dp else 0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = snap.dayNumberText,
+                    color = Color.White,
+                    style = TextStyle(
+                        fontSize = if (isVeryCompact) 16.sp else 23.sp,
+                        lineHeight = if (isVeryCompact) 16.sp else 24.sp,
+                        fontWeight = FontWeight.Light,
+                        fontFeatureSettings = TABULAR_NUMERALS
+                    ),
+                    maxLines = 1
+                )
+                if (hasEvent) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isVeryCompact) 3.dp else 4.dp)
+                            .background(Color.White, CircleShape)
+                    )
+                }
             }
         }
 
         if (showLabel) {
-            Text(
+            UnifiedTileBottomLabel(
                 text = label,
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 3.dp, end = 6.dp, bottom = 2.dp)
+                tileSize = TileSize.SMALL,
+                isCompact = isVeryCompact,
+                reserveForBadge = false
             )
         }
     }
@@ -319,103 +317,117 @@ private fun CalendarMediumFace(
     label: String
 ) {
     val pad = if (isCompact) 6.dp else 10.dp
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(pad),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Top header bar: short weekday + subtle month chip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = pad,
+                    end = pad,
+                    top = pad,
+                    bottom = if (hasEvent) pad else if (isCompact) 16.dp else 20.dp
+                ),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = if (isCompact) snap.weekdayShort else snap.weekdayFull,
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = if (isCompact) 9.sp else 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = if (isCompact) 0.4.sp else 0.2.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .padding(horizontal = if (isCompact) 3.5.dp else 5.dp, vertical = 1.dp)
+            // Top header bar: short weekday + subtle month chip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = snap.monthShort,
-                    color = Color.White,
-                    fontSize = if (isCompact) 7.5.sp else 9.sp,
+                    text = if (isCompact) snap.weekdayShort else snap.weekdayFull,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = if (isCompact) 9.sp else 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1
+                    letterSpacing = if (isCompact) 0.4.sp else 0.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-        }
-
-        // Center hero day number + crisp accent rule
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = snap.dayNumberText,
-                color = Color.White,
-                style = TextStyle(
-                    fontSize = if (isCompact) 28.sp else 44.sp,
-                    lineHeight = if (isCompact) 28.sp else 44.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFeatureSettings = TABULAR_NUMERALS
-                ),
-                maxLines = 1
-            )
-        }
-
-        // Bottom: next event preview if available, else month/label
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (hasEvent) {
                 Box(
                     modifier = Modifier
-                        .size(if (isCompact) 4.5.dp else 5.5.dp)
-                        .background(Color.White, CircleShape)
-                )
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = if (isCompact) 3.5.dp else 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = snap.monthShort,
+                        color = Color.White,
+                        fontSize = if (isCompact) 7.5.sp else 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Center hero day number + crisp accent rule
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start
+            ) {
                 Text(
-                    text = payload.body,
-                    color = Color.White.copy(alpha = 0.94f),
-                    fontSize = if (isCompact) 9.5.sp else 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                Text(
-                    text = label,
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = if (isCompact) 10.sp else 11.5.sp,
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = snap.year.toString(),
-                    color = Color.White.copy(alpha = 0.60f),
+                    text = snap.dayNumberText,
+                    color = Color.White,
                     style = TextStyle(
-                        fontSize = if (isCompact) 9.sp else 10.sp,
+                        fontSize = if (isCompact) 28.sp else 44.sp,
+                        lineHeight = if (isCompact) 28.sp else 44.sp,
+                        fontWeight = FontWeight.Light,
                         fontFeatureSettings = TABULAR_NUMERALS
                     ),
                     maxLines = 1
                 )
             }
+
+            // Bottom: next event preview if available
+            if (hasEvent) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isCompact) 4.5.dp else 5.5.dp)
+                            .background(Color.White, CircleShape)
+                    )
+                    Text(
+                        text = payload.body,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontSize = if (isCompact) 9.5.sp else 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(1.dp))
+            }
+        }
+
+        if (!hasEvent) {
+            UnifiedTileBottomLabel(
+                text = label,
+                tileSize = TileSize.MEDIUM,
+                isCompact = isCompact,
+                reserveForBadge = true
+            )
+            Text(
+                text = snap.year.toString(),
+                color = Color.White.copy(alpha = 0.60f),
+                style = TextStyle(
+                    fontSize = if (isCompact) 9.sp else 10.sp,
+                    fontFeatureSettings = TABULAR_NUMERALS
+                ),
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = TileLabelMetrics.startInset(false, isCompact),
+                        bottom = TileLabelMetrics.bottomInset(false, isCompact)
+                    )
+            )
         }
     }
 }
@@ -827,7 +839,7 @@ fun CalendarAgendaBackFace(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad),
+                .padding(start = pad, end = pad, top = pad, bottom = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -895,15 +907,14 @@ fun CalendarAgendaBackFace(
                     )
                 }
             }
-
-            Text(
-                text = tile.label,
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = if (isCompact) 9.5.sp else 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
+        UnifiedTileBottomLabel(
+            text = tile.label,
+            tileSize = tile.size,
+            isCompact = isCompact,
+            color = Color.White.copy(alpha = 0.90f),
+            reserveForBadge = false
+        )
     }
 }
 
@@ -1198,14 +1209,11 @@ private fun ClockSmallDigitalFace(
     showLabel: Boolean,
     label: String
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 2.dp, vertical = 3.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .padding(horizontal = 2.dp, vertical = 3.dp)
                 .padding(bottom = if (showLabel) 9.dp else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -1233,15 +1241,11 @@ private fun ClockSmallDigitalFace(
         }
 
         if (showLabel) {
-            Text(
+            UnifiedTileBottomLabel(
                 text = label,
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 4.dp, end = 6.dp, bottom = 2.dp)
+                tileSize = TileSize.SMALL,
+                isCompact = isVeryCompact,
+                reserveForBadge = false
             )
         }
     }
@@ -1255,85 +1259,91 @@ private fun ClockMediumDigitalFace(
     label: String
 ) {
     val pad = if (isCompact) 7.dp else 10.dp
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(pad),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Eyebrow with subtle clock icon + short weekday
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = snap.weekdayShort,
-                color = Color.White.copy(alpha = 0.82f),
-                fontSize = if (isCompact) 9.sp else 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.9.sp,
-                maxLines = 1
-            )
-            Icon(
-                imageVector = Icons.Default.Schedule,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.70f),
-                modifier = Modifier.size(if (isCompact) 11.dp else 13.dp)
-            )
-        }
-
-        // Monumental crisp digital readout
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = payload.title,
-                color = Color.White,
-                style = TextStyle(
-                    fontSize = if (isCompact) 21.sp else 33.sp,
-                    lineHeight = if (isCompact) 22.sp else 34.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFeatureSettings = TABULAR_NUMERALS,
-                    letterSpacing = (-0.8).sp
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = pad,
+                    end = pad,
+                    top = pad,
+                    bottom = if (isCompact) 16.dp else 20.dp
                 ),
-                maxLines = 1
-            )
-            Spacer(Modifier.height(3.dp))
-            Box(
-                modifier = Modifier
-                    .width(if (isCompact) 18.dp else 24.dp)
-                    .height(1.5.dp)
-                    .background(Color.White.copy(alpha = 0.48f))
-            )
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Eyebrow with subtle clock icon + short weekday
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = snap.weekdayShort,
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = if (isCompact) 9.sp else 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.9.sp,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Default.Schedule,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.70f),
+                    modifier = Modifier.size(if (isCompact) 11.dp else 13.dp)
+                )
+            }
+
+            // Monumental crisp digital readout
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = payload.title,
+                    color = Color.White,
+                    style = TextStyle(
+                        fontSize = if (isCompact) 21.sp else 33.sp,
+                        lineHeight = if (isCompact) 22.sp else 34.sp,
+                        fontWeight = FontWeight.Light,
+                        fontFeatureSettings = TABULAR_NUMERALS,
+                        letterSpacing = (-0.8).sp
+                    ),
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .width(if (isCompact) 18.dp else 24.dp)
+                        .height(1.5.dp)
+                        .background(Color.White.copy(alpha = 0.48f))
+                )
+            }
+            Spacer(Modifier.height(1.dp))
         }
 
-        // Bottom: crisp date & label
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                color = Color.White.copy(alpha = 0.82f),
-                fontSize = if (isCompact) 9.5.sp else 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = payload.subtitle.ifBlank { "${snap.monthShort} ${snap.dayNumberText}" },
-                color = Color.White.copy(alpha = 0.82f),
-                style = TextStyle(
-                    fontSize = if (isCompact) 9.sp else 10.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = TABULAR_NUMERALS
-                ),
-                maxLines = 1
-            )
-        }
+        // Bottom: crisp aligned label & date on the shared tile baseline
+        UnifiedTileBottomLabel(
+            text = label,
+            tileSize = TileSize.MEDIUM,
+            isCompact = isCompact,
+            reserveForBadge = true
+        )
+        Text(
+            text = payload.subtitle.ifBlank { "${snap.monthShort} ${snap.dayNumberText}" },
+            color = Color.White.copy(alpha = 0.82f),
+            style = TextStyle(
+                fontSize = if (isCompact) 9.sp else 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = TABULAR_NUMERALS
+            ),
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = TileLabelMetrics.startInset(false, isCompact),
+                    bottom = TileLabelMetrics.bottomInset(false, isCompact)
+                )
+        )
     }
 }
 

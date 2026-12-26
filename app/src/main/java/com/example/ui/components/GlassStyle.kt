@@ -20,20 +20,130 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.LauncherSettings
+import com.example.domain.model.TileSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/**
+ * Shared visual tokens for switching between sharp Windows 10 Mobile Metro style
+ * and rounded Windows 11 Fluent / Mica style while preserving the exact same layout.
+ */
+object MetroWin11Style {
+    fun tileCornerRadius(size: TileSize, windows11Mode: Boolean): Dp = when {
+        !windows11Mode -> 0.dp
+        size == TileSize.SMALL -> 10.dp
+        else -> 14.dp
+    }
+
+    fun tileShape(size: TileSize, windows11Mode: Boolean): Shape =
+        if (windows11Mode) RoundedCornerShape(tileCornerRadius(size, true)) else RectangleShape
+
+    fun miniCellCornerRadius(windows11Mode: Boolean): Dp = if (windows11Mode) 4.dp else 0.dp
+
+    fun miniCellShape(windows11Mode: Boolean): Shape =
+        if (windows11Mode) RoundedCornerShape(4.dp) else RectangleShape
+
+    fun panelCornerRadius(windows11Mode: Boolean): Dp = if (windows11Mode) 14.dp else 0.dp
+
+    fun panelShape(windows11Mode: Boolean): Shape =
+        if (windows11Mode) RoundedCornerShape(14.dp) else RectangleShape
+
+    fun cardCornerRadius(windows11Mode: Boolean): Dp = if (windows11Mode) 10.dp else 0.dp
+
+    fun cardShape(windows11Mode: Boolean): Shape =
+        if (windows11Mode) RoundedCornerShape(10.dp) else RectangleShape
+
+    fun controlCornerRadius(windows11Mode: Boolean): Dp = if (windows11Mode) 8.dp else 0.dp
+
+    fun controlShape(windows11Mode: Boolean): Shape =
+        if (windows11Mode) RoundedCornerShape(8.dp) else RectangleShape
+
+    fun tileBorderBrush(highlighted: Boolean = false): Brush = if (highlighted) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.92f),
+                Color.White.copy(alpha = 0.58f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.08f),
+                Color.Black.copy(alpha = 0.14f)
+            )
+        )
+    }
+
+    fun isAcrylicActive(settings: LauncherSettings): Boolean =
+        settings.windows11Mode && !settings.performanceMode && settings.win11AcrylicBlurIntensity > 0.01f
+
+    fun isBackdropBlurEnabled(settings: LauncherSettings): Boolean =
+        !settings.performanceMode && (settings.glassModeEnabled || isAcrylicActive(settings))
+
+    fun effectiveBackdropBlurIntensity(settings: LauncherSettings): Float {
+        if (settings.performanceMode) return 0f
+        val glass = if (settings.glassModeEnabled) settings.glassIntensity.coerceIn(0.2f, 1.0f) else 0f
+        val acrylic = if (settings.windows11Mode) settings.win11AcrylicBlurIntensity.coerceIn(0.0f, 1.0f) else 0f
+        return maxOf(glass, acrylic)
+    }
+
+    fun acrylicBlurRadiusDp(intensity: Float): Dp {
+        val k = intensity.coerceIn(0.0f, 1.0f)
+        if (k <= 0.01f) return 0.dp
+        return (2f + k * 30f).dp
+    }
+
+    fun acrylicBlurRadiusPx(intensity: Float, density: Float): Int {
+        val k = intensity.coerceIn(0.0f, 1.0f)
+        if (k <= 0.01f) return 0
+        return ((4f + k * 32f) * density).toInt().coerceIn(0, 140)
+    }
+
+    fun acrylicBackgroundScrimAlpha(intensity: Float, isAllApps: Boolean = false): Float {
+        val k = intensity.coerceIn(0.0f, 1.0f)
+        return if (isAllApps) {
+            (0.68f - 0.30f * k).coerceIn(0.32f, 0.72f)
+        } else {
+            (0.10f + 0.18f * k).coerceIn(0.08f, 0.32f)
+        }
+    }
+
+    fun acrylicPanelBrush(baseColor: Color, intensity: Float): Brush {
+        val k = intensity.coerceIn(0.0f, 1.0f)
+        val topAlpha = (0.94f - 0.36f * k).coerceIn(0.56f, 0.94f)
+        val bottomAlpha = (0.96f - 0.28f * k).coerceIn(0.66f, 0.96f)
+        return Brush.verticalGradient(
+            colors = listOf(
+                baseColor.copy(alpha = topAlpha),
+                baseColor.copy(alpha = bottomAlpha)
+            )
+        )
+    }
+
+    fun acrylicCardColor(baseColor: Color, intensity: Float): Color {
+        val k = intensity.coerceIn(0.0f, 1.0f)
+        val alpha = (0.92f - 0.36f * k).coerceIn(0.52f, 0.92f)
+        return baseColor.copy(alpha = alpha)
+    }
+}
 
 /**
  * Shared visual tokens & helpers for MetroStart's frosted acrylic Glass Mode.
@@ -119,68 +229,112 @@ object MetroGlassStyle {
 @Composable
 fun MetroGlassPaneOverlay(
     intensity: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 0.dp
 ) {
     val k = intensity.coerceIn(0.2f, 1.0f)
-    Canvas(modifier = modifier.fillMaxSize()) {
+    val clipShape = if (cornerRadius > 0.dp) RoundedCornerShape(cornerRadius) else RectangleShape
+    Canvas(modifier = modifier.fillMaxSize().clip(clipShape)) {
+        val radiusPx = cornerRadius.toPx()
+        val cr = CornerRadius(radiusPx, radiusPx)
         // Frosted milky acrylic veil
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.14f + 0.12f * k),
-                    Color.White.copy(alpha = 0.04f + 0.06f * k),
-                    Color.Black.copy(alpha = 0.08f * k)
+        if (radiusPx > 0f) {
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f + 0.12f * k),
+                        Color.White.copy(alpha = 0.04f + 0.06f * k),
+                        Color.Black.copy(alpha = 0.08f * k)
+                    )
+                ),
+                cornerRadius = cr
+            )
+            // Diagonal specular light reflection across the glass pane
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.20f + 0.16f * k),
+                        Color.White.copy(alpha = 0.05f * k),
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.07f + 0.08f * k)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
+                ),
+                cornerRadius = cr
+            )
+            val rimStroke = 1.dp.toPx()
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.34f + 0.28f * k),
+                        Color.White.copy(alpha = 0.12f + 0.12f * k),
+                        Color.Black.copy(alpha = 0.16f + 0.10f * k)
+                    )
+                ),
+                cornerRadius = cr,
+                style = Stroke(width = rimStroke)
+            )
+        } else {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f + 0.12f * k),
+                        Color.White.copy(alpha = 0.04f + 0.06f * k),
+                        Color.Black.copy(alpha = 0.08f * k)
+                    )
                 )
             )
-        )
 
-        // Diagonal specular light reflection across the glass pane
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.20f + 0.16f * k),
-                    Color.White.copy(alpha = 0.05f * k),
-                    Color.Transparent,
-                    Color.White.copy(alpha = 0.07f + 0.08f * k)
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(size.width, size.height)
+            // Diagonal specular light reflection across the glass pane
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.20f + 0.16f * k),
+                        Color.White.copy(alpha = 0.05f * k),
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.07f + 0.08f * k)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
+                )
             )
-        )
 
-        // Crisp 1dp top & left inner specular rim highlights
-        val rimStroke = 1.dp.toPx()
-        drawLine(
-            color = Color.White.copy(alpha = 0.36f + 0.32f * k),
-            start = Offset(0f, rimStroke / 2f),
-            end = Offset(size.width, rimStroke / 2f),
-            strokeWidth = rimStroke
-        )
-        drawLine(
-            color = Color.White.copy(alpha = 0.18f + 0.18f * k),
-            start = Offset(rimStroke / 2f, rimStroke),
-            end = Offset(rimStroke / 2f, size.height - rimStroke),
-            strokeWidth = rimStroke
-        )
+            // Crisp 1dp top & left inner specular rim highlights
+            val rimStroke = 1.dp.toPx()
+            drawLine(
+                color = Color.White.copy(alpha = 0.36f + 0.32f * k),
+                start = Offset(0f, rimStroke / 2f),
+                end = Offset(size.width, rimStroke / 2f),
+                strokeWidth = rimStroke
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.18f + 0.18f * k),
+                start = Offset(rimStroke / 2f, rimStroke),
+                end = Offset(rimStroke / 2f, size.height - rimStroke),
+                strokeWidth = rimStroke
+            )
 
-        // Subtle bottom inner refraction bevel for glass thickness
-        drawLine(
-            color = Color.Black.copy(alpha = 0.16f + 0.12f * k),
-            start = Offset(0f, size.height - rimStroke / 2f),
-            end = Offset(size.width, size.height - rimStroke / 2f),
-            strokeWidth = rimStroke
-        )
+            // Subtle bottom inner refraction bevel for glass thickness
+            drawLine(
+                color = Color.Black.copy(alpha = 0.16f + 0.12f * k),
+                start = Offset(0f, size.height - rimStroke / 2f),
+                end = Offset(size.width, size.height - rimStroke / 2f),
+                strokeWidth = rimStroke
+            )
+        }
     }
 }
 
 fun Modifier.metroGlassBorder(
     intensity: Float,
     width: Dp = 1.dp,
-    highlighted: Boolean = false
+    highlighted: Boolean = false,
+    shape: Shape = RectangleShape
 ): Modifier = border(
     width = width,
     brush = MetroGlassStyle.glassBorderBrush(intensity = intensity, highlighted = highlighted),
-    shape = RectangleShape
+    shape = shape
 )
 
 fun Modifier.metroGlassSurface(
@@ -188,15 +342,17 @@ fun Modifier.metroGlassSurface(
     settings: LauncherSettings,
     hasActiveBackground: Boolean,
     highlighted: Boolean = false,
-    borderWidth: Dp = 1.dp
+    borderWidth: Dp = 1.dp,
+    shape: Shape = RectangleShape
 ): Modifier {
     val alpha = MetroGlassStyle.tileTintAlpha(settings, hasActiveBackground)
     return this
-        .background(baseColor.copy(alpha = alpha), RectangleShape)
+        .background(baseColor.copy(alpha = alpha), shape)
         .metroGlassBorder(
             intensity = settings.glassIntensity,
             width = borderWidth,
-            highlighted = highlighted
+            highlighted = highlighted,
+            shape = shape
         )
 }
 
@@ -228,10 +384,11 @@ fun rememberBlurredDrawableBitmap(
 ): ImageBitmap? {
     val context = LocalContext.current
     var blurred by remember(resId, enabled) { mutableStateOf<ImageBitmap?>(null) }
-    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+    val active = enabled && intensity > 0.01f
+    val radiusBucket = (intensity.coerceIn(0.0f, 1.0f) * 16f).roundToInt().coerceIn(2, 16)
 
-    LaunchedEffect(resId, radiusBucket, enabled) {
-        if (!enabled) {
+    LaunchedEffect(resId, radiusBucket, active) {
+        if (!active) {
             blurred = null
             return@LaunchedEffect
         }
@@ -259,10 +416,11 @@ fun rememberBlurredUriBitmap(
 ): ImageBitmap? {
     val context = LocalContext.current
     var blurred by remember(uriString, enabled) { mutableStateOf<ImageBitmap?>(null) }
-    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+    val active = enabled && intensity > 0.01f
+    val radiusBucket = (intensity.coerceIn(0.0f, 1.0f) * 16f).roundToInt().coerceIn(2, 16)
 
-    LaunchedEffect(uriString, radiusBucket, enabled) {
-        if (!enabled || uriString.isNullOrBlank()) {
+    LaunchedEffect(uriString, radiusBucket, active) {
+        if (!active || uriString.isNullOrBlank()) {
             blurred = null
             return@LaunchedEffect
         }
@@ -294,10 +452,11 @@ fun rememberBlurredSystemWallpaperBitmap(
 ): ImageBitmap? {
     val context = LocalContext.current
     var blurred by remember(enabled) { mutableStateOf<ImageBitmap?>(null) }
-    val radiusBucket = (intensity.coerceIn(0.2f, 1.0f) * 14f).roundToInt().coerceIn(3, 16)
+    val active = enabled && intensity > 0.01f
+    val radiusBucket = (intensity.coerceIn(0.0f, 1.0f) * 16f).roundToInt().coerceIn(2, 16)
 
-    LaunchedEffect(radiusBucket, enabled) {
-        if (!enabled) {
+    LaunchedEffect(radiusBucket, active) {
+        if (!active) {
             blurred = null
             return@LaunchedEffect
         }

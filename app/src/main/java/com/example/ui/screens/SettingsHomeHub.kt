@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,15 +75,24 @@ internal fun SettingsHomeHub(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)
     ) {
-        // Authentic Windows 10 Mobile "Find a setting" rectangular outline input
+        val isWin11 = settings.windows11Mode
+        val searchShape = com.example.ui.components.MetroWin11Style.controlShape(isWin11)
+        // Search input (sharp rectangle in Win 10, rounded Fluent surface in Win 11)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .background(MaterialTheme.colorScheme.background, RectangleShape)
-                .border(1.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f), RectangleShape)
+                .background(
+                    if (isWin11) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background,
+                    searchShape
+                )
+                .border(
+                    width = if (isWin11) 1.dp else 1.5.dp,
+                    color = if (isWin11) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                    shape = searchShape
+                )
                 .padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -137,7 +145,7 @@ internal fun SettingsHomeHub(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(if (searchQuery.isNotBlank()) 12.dp else 6.dp))
 
         if (searchQuery.isNotBlank()) {
             if (searchResults.isEmpty()) {
@@ -161,35 +169,38 @@ internal fun SettingsHomeHub(
                     )
                 }
             } else {
-                searchResults.forEach { sub ->
-                    val status = subcategoryStatusInfo(
-                        sub = sub,
-                        settings = settings,
-                        permissionsSnapshot = permissionsSnapshot,
-                        installedIconPacks = installedIconPacks,
-                        hiddenAppsCount = hiddenAppsCount,
-                        contactsCount = contactsCount
-                    )
-                    Windows10SubcategoryRow(
-                        sub = sub,
-                        accent = accent,
-                        statusLabel = status.label,
-                        statusGranted = status.grantedState,
-                        categoryPrefix = sub.category.title,
-                        showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
-                        testTag = "settings_search_result_${sub.name.lowercase()}",
-                        onClick = { onSelectSearchResult(sub) }
-                    )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (isWin11) 8.dp else 2.dp)
+                ) {
+                    searchResults.forEach { sub ->
+                        val status = subcategoryStatusInfo(
+                            sub = sub,
+                            settings = settings,
+                            permissionsSnapshot = permissionsSnapshot,
+                            installedIconPacks = installedIconPacks,
+                            hiddenAppsCount = hiddenAppsCount,
+                            contactsCount = contactsCount
+                        )
+                        Windows10SubcategoryRow(
+                            sub = sub,
+                            accent = accent,
+                            statusLabel = status.label,
+                            statusGranted = status.grantedState,
+                            categoryPrefix = sub.category.title,
+                            showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
+                            testTag = "settings_search_result_${sub.name.lowercase()}",
+                            onClick = { onSelectSearchResult(sub) }
+                        )
+                    }
                 }
             }
         } else {
             // Subtle Windows 10 inline status summary strip (flat hairline, open canvas)
             val allPermsGranted = permissionsSnapshot.totalCount > 0 && permissionsSnapshot.missingCount == 0
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 InlineQuickLink(
@@ -217,10 +228,11 @@ internal fun SettingsHomeHub(
                     Box(
                         modifier = Modifier
                             .size(11.dp)
-                            .background(accent, RectangleShape)
+                            .background(accent, com.example.ui.components.MetroWin11Style.miniCellShape(isWin11))
                     )
+                    val modeTag = if (settings.windows11Mode) "Win 11" else "Win 10"
                     Text(
-                        text = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() },
+                        text = "$modeTag · ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         maxLines = 1
@@ -228,68 +240,66 @@ internal fun SettingsHomeHub(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Open Windows 10 / Windows 10 Mobile Category List (2-column grid on tablets)
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val useTwoColumns = maxWidth >= 560.dp
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SettingsSectionGroup.entries.forEachIndexed { groupIndex, group ->
+                val itemGap = if (isWin11) 8.dp else 2.dp
+                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    SettingsSectionGroup.entries.forEach { group ->
                         val categories = SettingsCategory.bySection(group)
-                        if (groupIndex > 0) {
-                            Spacer(Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        Text(
-                            text = group.title,
-                            color = accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(itemGap)
+                        ) {
+                            Text(
+                                text = group.title,
+                                color = accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(bottom = if (isWin11) 2.dp else 4.dp)
+                            )
 
-                        if (useTwoColumns) {
-                            categories.chunked(2).forEach { rowCats ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(18.dp)
-                                ) {
-                                    rowCats.forEach { category ->
-                                        Windows10CategoryRow(
-                                            category = category,
-                                            settings = settings,
-                                            permissionsSnapshot = permissionsSnapshot,
-                                            hiddenAppsCount = hiddenAppsCount,
-                                            accent = accent,
-                                            onClick = { onSelectCategory(category) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (rowCats.size == 1) {
-                                        Spacer(Modifier.weight(1f))
+                            if (useTwoColumns) {
+                                categories.chunked(2).forEach { rowCats ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(if (isWin11) 10.dp else 16.dp)
+                                    ) {
+                                        rowCats.forEach { category ->
+                                            Windows10CategoryRow(
+                                                category = category,
+                                                settings = settings,
+                                                permissionsSnapshot = permissionsSnapshot,
+                                                hiddenAppsCount = hiddenAppsCount,
+                                                accent = accent,
+                                                onClick = { onSelectCategory(category) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (rowCats.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            categories.forEach { category ->
-                                Windows10CategoryRow(
-                                    category = category,
-                                    settings = settings,
-                                    permissionsSnapshot = permissionsSnapshot,
-                                    hiddenAppsCount = hiddenAppsCount,
-                                    accent = accent,
-                                    onClick = { onSelectCategory(category) }
-                                )
+                            } else {
+                                categories.forEach { category ->
+                                    Windows10CategoryRow(
+                                        category = category,
+                                        settings = settings,
+                                        permissionsSnapshot = permissionsSnapshot,
+                                        hiddenAppsCount = hiddenAppsCount,
+                                        accent = accent,
+                                        onClick = { onSelectCategory(category) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(28.dp))
     }
 }
 
@@ -354,12 +364,23 @@ private fun Windows10CategoryRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val isWin11 = settings.windows11Mode
+    val cardShape = com.example.ui.components.MetroWin11Style.cardShape(isWin11)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .then(
+                if (isWin11) {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainer, cardShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 2.dp)
+            .padding(vertical = 12.dp, horizontal = if (isWin11) 14.dp else 4.dp)
             .testTag("settings_category_${category.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -404,7 +425,7 @@ private fun Windows10CategoryRow(
             Box(
                 modifier = Modifier
                     .size(16.dp)
-                    .background(accent, RectangleShape)
+                    .background(accent, com.example.ui.components.MetroWin11Style.miniCellShape(isWin11))
             )
         }
     }
@@ -424,29 +445,65 @@ internal fun SettingsCategorySubList(
     accent: Color,
     onSelectSubcategory: (SettingsSubcategory) -> Unit
 ) {
+    val isWin11 = settings.windows11Mode
+    val itemGap = if (isWin11) 8.dp else 2.dp
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         if (category == SettingsCategory.PERSONALIZATION) {
             val grouped = category.subcategories().groupBy { it.personalizationGroup }
-            PersonalizationGroup.entries.forEachIndexed { groupIdx, group ->
+            PersonalizationGroup.entries.forEach { group ->
                 val items = grouped[group].orEmpty()
                 if (items.isNotEmpty()) {
-                    if (groupIdx > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                        Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(itemGap)
+                    ) {
+                        Text(
+                            text = group.title,
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = if (isWin11) 2.dp else 4.dp)
+                        )
+                        items.forEach { sub ->
+                            val status = subcategoryStatusInfo(
+                                sub, settings, permissionsSnapshot, installedIconPacks, hiddenApps.size, contactsCount
+                            )
+                            Windows10SubcategoryRow(
+                                sub = sub,
+                                accent = accent,
+                                statusLabel = status.label,
+                                statusGranted = status.grantedState,
+                                categoryPrefix = null,
+                                showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
+                                testTag = "settings_subcategory_${sub.name.lowercase()}",
+                                onClick = { onSelectSubcategory(sub) }
+                            )
+                        }
                     }
-                    Text(
-                        text = group.title,
-                        color = accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                    )
+                }
+            }
+        } else {
+            val grouped = category.subcategories().groupBy { it.subcategoryGroupTitle }
+            grouped.entries.forEach { (groupTitle, items) ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(itemGap)
+                ) {
+                    if (!groupTitle.isNullOrBlank()) {
+                        Text(
+                            text = groupTitle,
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = if (isWin11) 2.dp else 4.dp)
+                        )
+                    }
                     items.forEach { sub ->
                         val status = subcategoryStatusInfo(
                             sub, settings, permissionsSnapshot, installedIconPacks, hiddenApps.size, contactsCount
@@ -457,48 +514,14 @@ internal fun SettingsCategorySubList(
                             statusLabel = status.label,
                             statusGranted = status.grantedState,
                             categoryPrefix = null,
-                            showColorSwatch = sub == SettingsSubcategory.COLORS_THEME,
+                            showColorSwatch = false,
                             testTag = "settings_subcategory_${sub.name.lowercase()}",
                             onClick = { onSelectSubcategory(sub) }
                         )
                     }
                 }
             }
-        } else {
-            val grouped = category.subcategories().groupBy { it.subcategoryGroupTitle }
-            grouped.entries.forEachIndexed { idx, (groupTitle, items) ->
-                if (idx > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                    Spacer(Modifier.height(10.dp))
-                }
-                if (!groupTitle.isNullOrBlank()) {
-                    Text(
-                        text = groupTitle,
-                        color = accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                    )
-                }
-                items.forEach { sub ->
-                    val status = subcategoryStatusInfo(
-                        sub, settings, permissionsSnapshot, installedIconPacks, hiddenApps.size, contactsCount
-                    )
-                    Windows10SubcategoryRow(
-                        sub = sub,
-                        accent = accent,
-                        statusLabel = status.label,
-                        statusGranted = status.grantedState,
-                        categoryPrefix = null,
-                        showColorSwatch = false,
-                        testTag = "settings_subcategory_${sub.name.lowercase()}",
-                        onClick = { onSelectSubcategory(sub) }
-                    )
-                }
-            }
         }
-        Spacer(Modifier.height(28.dp))
     }
 }
 
@@ -513,12 +536,23 @@ private fun Windows10SubcategoryRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val isWin11 = com.example.ui.theme.LocalIsWindows11.current
+    val cardShape = com.example.ui.components.MetroWin11Style.cardShape(isWin11)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
+            .then(
+                if (isWin11) {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainer, cardShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, cardShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 2.dp)
+            .padding(vertical = 12.dp, horizontal = if (isWin11) 14.dp else 4.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -571,7 +605,7 @@ private fun Windows10SubcategoryRow(
             Box(
                 modifier = Modifier
                     .size(16.dp)
-                    .background(accent, RectangleShape)
+                    .background(accent, com.example.ui.components.MetroWin11Style.miniCellShape(isWin11))
             )
         }
     }
@@ -589,9 +623,10 @@ private fun categoryStatusText(
     hiddenAppsCount: Int
 ): String = when (category) {
     SettingsCategory.PERSONALIZATION -> {
+        val styleTag = if (settings.windows11Mode) "Win 11" else "Win 10"
         val theme = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
         val blur = if (settings.glassModeEnabled) " · Blur" else ""
-        "$theme · ${settings.mediumColumns} columns$blur"
+        "$styleTag · $theme · ${settings.mediumColumns} cols$blur"
     }
     SettingsCategory.LIVE_TILES -> {
         if (settings.liveTilesEnabled) "On · ${settings.liveTileEffectMode.label}" else "Off"
@@ -633,9 +668,14 @@ private fun subcategoryStatusInfo(
         )
     }
     SettingsSubcategory.COLORS_THEME -> {
+        val styleTag = if (settings.windows11Mode) {
+            "Win 11 · Acrylic ${(settings.win11AcrylicBlurIntensity * 100).toInt()}%"
+        } else {
+            "Win 10"
+        }
         val themeLabel = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
         val accentLabel = if (settings.useDynamicAccentColor) "Dynamic" else "Manual"
-        SubcategoryStatusInfo("$themeLabel · $accentLabel")
+        SubcategoryStatusInfo("$styleTag · $themeLabel · $accentLabel")
     }
     SettingsSubcategory.START_LAYOUT -> {
         val cols = "${settings.mediumColumns} cols"

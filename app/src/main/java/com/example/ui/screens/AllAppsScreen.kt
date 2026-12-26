@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -155,8 +154,15 @@ fun AllAppsScreen(
         !settings.performanceMode &&
         settings.wallpaperMode != WallpaperMode.NONE
     val useSystemWallpaper = hasActiveBackground && settings.wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER
-    val isBlurMode = hasActiveBackground && settings.glassModeEnabled && !settings.performanceMode
+    val isWin11Acrylic = com.example.ui.components.MetroWin11Style.isAcrylicActive(settings)
+    val isBlurMode = hasActiveBackground && (settings.glassModeEnabled || isWin11Acrylic) && !settings.performanceMode
     val scrimColor = when {
+        isWin11Acrylic && hasActiveBackground -> MaterialTheme.colorScheme.background.copy(
+            alpha = com.example.ui.components.MetroWin11Style.acrylicBackgroundScrimAlpha(
+                intensity = settings.win11AcrylicBlurIntensity,
+                isAllApps = true
+            )
+        )
         isBlurMode -> MaterialTheme.colorScheme.background.copy(alpha = 0.40f)
         hasActiveBackground -> MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
         else -> MaterialTheme.colorScheme.background
@@ -243,8 +249,6 @@ fun AllAppsScreen(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-
             // Main alphabetical grouped app list
             LazyColumn(
                 state = listState,
@@ -301,6 +305,9 @@ fun AllAppsScreen(
                                     .testTag("letter_header_${section.header}"),
                                 contentAlignment = Alignment.CenterStart
                             ) {
+                                val win11HeaderShape = com.example.ui.components.MetroWin11Style.controlShape(
+                                    com.example.ui.theme.LocalIsWindows11.current
+                                )
                                 Box(
                                     modifier = Modifier
                                         .size(AppListSquareSize)
@@ -310,9 +317,9 @@ fun AllAppsScreen(
                                             } else {
                                                 Color.Transparent
                                             },
-                                            RectangleShape
+                                            win11HeaderShape
                                         )
-                                        .border(1.5.dp, accent, RectangleShape),
+                                        .border(1.5.dp, accent, win11HeaderShape),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     Text(
@@ -375,12 +382,19 @@ fun AllAppsScreen(
                     .testTag("app_context_menu_overlay"),
                 contentAlignment = Alignment.Center
             ) {
+                val isWin11Menu = com.example.ui.theme.LocalIsWindows11.current
+                val menuShape = com.example.ui.components.MetroWin11Style.panelShape(isWin11Menu)
+                val menuRowShape = com.example.ui.components.MetroWin11Style.controlShape(isWin11Menu)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 360.dp)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, menuShape)
+                        .border(
+                            1.dp,
+                            if (isWin11Menu) MaterialTheme.colorScheme.outline else accent,
+                            menuShape
+                        )
                         .clickable(enabled = false) {}
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -398,7 +412,7 @@ fun AllAppsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, menuRowShape)
                             .clickable {
                                 contextMenuApp = null
                                 if (isPinned) onUnpinFromStart(menuApp) else onPinToStart(menuApp)
@@ -424,7 +438,7 @@ fun AllAppsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, menuRowShape)
                             .clickable {
                                 contextMenuApp = null
                                 onHideApp(menuApp)
@@ -450,7 +464,7 @@ fun AllAppsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, menuRowShape)
                             .clickable {
                                 contextMenuApp = null
                                 onAppInfo(menuApp)
@@ -465,7 +479,7 @@ fun AllAppsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer, menuRowShape)
                             .clickable {
                                 contextMenuApp = null
                                 onUninstall(menuApp)
@@ -496,12 +510,18 @@ fun AllAppsScreen(
                     .testTag("hidden_apps_overlay"),
                 contentAlignment = Alignment.Center
             ) {
+                val isWin11Hidden = com.example.ui.theme.LocalIsWindows11.current
+                val hiddenModalShape = com.example.ui.components.MetroWin11Style.panelShape(isWin11Hidden)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 380.dp)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
-                        .border(1.dp, accent, RectangleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, hiddenModalShape)
+                        .border(
+                            1.dp,
+                            if (isWin11Hidden) MaterialTheme.colorScheme.outline else accent,
+                            hiddenModalShape
+                        )
                         .clickable(enabled = false) {}
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -550,7 +570,10 @@ fun AllAppsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer, RectangleShape)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceContainer,
+                                            com.example.ui.components.MetroWin11Style.controlShape(com.example.ui.theme.LocalIsWindows11.current)
+                                        )
                                         .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                                         .testTag("hidden_app_row_${hiddenApp.packageName}"),
                                     verticalAlignment = Alignment.CenterVertically
@@ -652,11 +675,14 @@ private fun AppListRow(
             .testTag("app_row_${app.packageName}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Square Windows accent tile icon
+        // Square Windows accent tile icon (rounded in Windows 11 mode)
         Box(
             modifier = Modifier
                 .size(AppListSquareSize)
-                .background(accent, RectangleShape),
+                .background(
+                    accent,
+                    com.example.ui.components.MetroWin11Style.controlShape(com.example.ui.theme.LocalIsWindows11.current)
+                ),
             contentAlignment = Alignment.Center
         ) {
             val loaded = bitmap
@@ -721,12 +747,15 @@ private fun JumpListOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 jumpKeys.forEach { jk ->
+                    val jumpShape = com.example.ui.components.MetroWin11Style.controlShape(
+                        com.example.ui.theme.LocalIsWindows11.current
+                    )
                     Box(
                         modifier = Modifier
                             .size(56.dp)
                             .background(
                                 color = if (jk.hasApps) accent else Color(0xFF1A1A1A),
-                                shape = RectangleShape
+                                shape = jumpShape
                             )
                             .clickable(enabled = jk.hasApps) { onSelectKey(jk) }
                             .testTag("jump_key_${jk.key}"),

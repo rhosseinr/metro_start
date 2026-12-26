@@ -20,3 +20,20 @@ val MetroLightTextSecondary = Color(0x99000000) // 60% black
 val MetroLightTextDisabled = Color(0x4D000000)  // 30% black
 
 val MetroDefaultBlue = Color(0xFF0078D7)
+
+// Windows 11 Fluent / Mica surface palette
+val Win11DarkMicaBackground = Color(0xFF1C1F26)
+val Win11DarkChrome = Color(0xFF242832)
+val Win11DarkCard = Color(0xFF2B2F3A)
+val Win11DarkBorder = Color(0x18FFFFFF)
+val Win11DarkTextPrimary = Color(0xFFFFFFFF)
+val Win11DarkTextSecondary = Color(0xC7FFFFFF)
+
+val Win11LightMicaBackground = Color(0xFFEFF4F9)
+val Win11LightChrome = Color(0xFFF6F8FB)
+val Win11LightCard = Color(0xFFFFFFFF)
+val Win11LightBorder = Color(0x14000000)
+val Win11LightTextPrimary = Color(0xFF1A1A1A)
+val Win11LightTextSecondary = Color(0xA6000000)
+
+val Win11DefaultBlue = Color(0xFF0067C0)

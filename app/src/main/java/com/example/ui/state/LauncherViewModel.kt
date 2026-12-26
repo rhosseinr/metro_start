@@ -28,12 +28,14 @@ import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.IconPackInfo
 import com.example.domain.model.LauncherSettings
 import com.example.domain.model.LiveTilePayload
+import com.example.domain.model.NotificationCategory
 import com.example.domain.model.NotificationGroup
 import com.example.domain.model.QuickActionState
 import com.example.domain.model.QuickActionType
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
 import com.example.domain.model.TileType
+import com.example.domain.model.UnreadSummary
 import com.example.service.NotificationBridge
 import com.example.service.QuickActionsController
 import com.example.service.ScreenLockAccessibilityService
@@ -78,6 +80,7 @@ data class LauncherUiState(
     val customizingTile: TileItem? = null,
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
     val notificationGroups: List<NotificationGroup> = emptyList(),
+    val unreadSummary: UnreadSummary = UnreadSummary(),
     val isNotificationAccessEnabled: Boolean = false,
     val quickActions: List<QuickActionState> = emptyList(),
     val isLaunchingApp: Boolean = false,
@@ -150,12 +153,15 @@ class LauncherViewModel @Inject constructor(
 
     private val notifFlow = combine(
         NotificationBridge.notificationGroups,
+        NotificationBridge.unreadSummary,
         NotificationBridge.isConnected,
-        quickActionsController.torchEnabled,
-        contactsRepository.contacts,
-        contactsRepository.hasPermission
-    ) { groups, connected, _, contacts, hasContactsPermission ->
-        NotifBundle(groups, connected, contacts, hasContactsPermission)
+        combine(
+            quickActionsController.torchEnabled,
+            contactsRepository.contacts,
+            contactsRepository.hasPermission
+        ) { _, contacts, hasContactsPermission -> contacts to hasContactsPermission }
+    ) { groups, unreadSummary, connected, (contacts, hasContactsPermission) ->
+        NotifBundle(groups, unreadSummary, connected, contacts, hasContactsPermission)
     }
 
     val uiState: StateFlow<LauncherUiState> = combine(
@@ -239,6 +245,7 @@ class LauncherViewModel @Inject constructor(
             customizingTile = customizing,
             activeOverlay = effectiveOverlay,
             notificationGroups = notif.groups,
+            unreadSummary = notif.unreadSummary,
             isNotificationAccessEnabled = notif.connected,
             quickActions = quickActions,
             isLaunchingApp = local.isLaunchingApp,
@@ -945,8 +952,27 @@ class LauncherViewModel @Inject constructor(
         NotificationBridge.dismissNotification(key)
     }
 
+    fun clearNotificationsForCategory(category: NotificationCategory) {
+        val keys = uiState.value.notificationGroups
+            .flatMap { it.notifications }
+            .filter { it.isClearable && it.category == category }
+            .map { it.key }
+        if (keys.isNotEmpty()) {
+            NotificationBridge.dismissNotifications(keys)
+        }
+    }
+
     fun clearAllNotifications() {
         NotificationBridge.clearAllNotifications()
+    }
+
+    fun openNotificationApp(packageName: String) {
+        if (packageName.isBlank() || packageName.startsWith("builtin.")) return
+        closeOverlay()
+        val launched = installedAppsRepository.launchApp(packageName, "")
+        if (!launched) {
+            showBanner("Could not open app")
+        }
     }
 
     fun onDoubleTapEmptyStartSpace() {
@@ -1045,6 +1071,7 @@ class LauncherViewModel @Inject constructor(
 
     private data class NotifBundle(
         val groups: List<NotificationGroup>,
+        val unreadSummary: UnreadSummary,
         val connected: Boolean,
         val contacts: List<ContactPreviewItem>,
         val hasContactsPermission: Boolean

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -226,8 +225,7 @@ fun PermissionsSettingsSection(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
 
         if (filteredItems.isEmpty()) {
             Column(
@@ -258,55 +256,49 @@ fun PermissionsSettingsSection(
 
             if (runtimeItems.isNotEmpty()) {
                 SettingsGroupHeader(title = "App permissions", accent = accent)
-                runtimeItems.forEachIndexed { idx, item ->
-                    Windows10PermissionRow(
-                        item = item,
-                        accent = accent,
-                        onPrimaryAction = {
-                            if (item.isGranted) {
-                                onOpenIntent(PermissionStatusHelper.appDetailsSettingsIntent(context))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    runtimeItems.forEach { item ->
+                        Windows10PermissionRow(
+                            item = item,
+                            accent = accent,
+                            onPrimaryAction = {
+                                if (item.isGranted) {
+                                    onOpenIntent(PermissionStatusHelper.appDetailsSettingsIntent(context))
+                                } else {
+                                    onRequestRuntimePermission(item.id)
+                                }
+                            },
+                            onSecondaryAction = if (!item.isGranted) {
+                                { onOpenIntent(PermissionStatusHelper.appDetailsSettingsIntent(context)) }
                             } else {
-                                onRequestRuntimePermission(item.id)
+                                null
                             }
-                        },
-                        onSecondaryAction = if (!item.isGranted) {
-                            { onOpenIntent(PermissionStatusHelper.appDetailsSettingsIntent(context)) }
-                        } else {
-                            null
-                        }
-                    )
-                    if (idx < runtimeItems.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        )
                     }
                 }
             }
 
             if (specialItems.isNotEmpty()) {
                 if (runtimeItems.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
                 SettingsGroupHeader(title = "Special system access", accent = accent)
-                specialItems.forEachIndexed { idx, item ->
-                    Windows10PermissionRow(
-                        item = item,
-                        accent = accent,
-                        onPrimaryAction = {
-                            onOpenIntent(PermissionStatusHelper.specialAccessIntent(context, item.id))
-                        },
-                        onSecondaryAction = null
-                    )
-                    if (idx < specialItems.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    specialItems.forEach { item ->
+                        Windows10PermissionRow(
+                            item = item,
+                            accent = accent,
+                            onPrimaryAction = {
+                                onOpenIntent(PermissionStatusHelper.specialAccessIntent(context, item.id))
+                            },
+                            onSecondaryAction = null
+                        )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
 
         Text(
             text = "Manage in Android",
@@ -347,7 +339,7 @@ private fun Windows10PermissionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 14.dp)
+            .padding(vertical = 10.dp)
             .testTag("${item.id.testTag}_card"),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -536,7 +528,7 @@ internal fun PermissionStatusBanner(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp),
+            .padding(bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -558,8 +550,6 @@ internal fun PermissionStatusBanner(
             fontSize = 12.5.sp,
             lineHeight = 17.sp
         )
-        Spacer(Modifier.height(6.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     }
 }
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -141,6 +142,7 @@ fun PersonalizationLivePreview(
                 letterSpacing = 0.8.sp
             )
             val summaryParts = buildList {
+                add(if (settings.windows11Mode) "Win 11" else "Win 10")
                 add(if (settings.mediumColumns == 4) "4 cols" else "3 cols")
                 add(if (swatchName != null) "$swatchName ($hexText)" else hexText)
                 if (activePackLabel != null) add(activePackLabel)
@@ -156,12 +158,14 @@ fun PersonalizationLivePreview(
             )
         }
 
+        val previewFrameShape = com.example.ui.components.MetroWin11Style.panelShape(settings.windows11Mode)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(144.dp)
-                .background(MaterialTheme.colorScheme.background, RectangleShape)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                .clip(previewFrameShape)
+                .background(MaterialTheme.colorScheme.background, previewFrameShape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, previewFrameShape)
                 .clipToBounds()
         ) {
             // 1. Live background layer (reused from StartScreen logic)
@@ -193,7 +197,7 @@ fun PersonalizationLivePreview(
             }
 
             // 2. Realistic miniature Start layout showcasing Small, Medium, Wide, and Large tiles
-            val gap = 4.dp
+            val gap = if (settings.windows11Mode) 5.dp else 4.dp
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -481,21 +485,42 @@ private fun PreviewMiniTile(
     val iconDp = (baseIconDp * iconScale).coerceIn(12f, maxIconDp).dp
     val bottomPadding = if (showLabel) 10.dp else 0.dp
 
+    val isWin11Preview = com.example.ui.theme.LocalIsWindows11.current
+    val previewCorner = if (isWin11Preview) {
+        if (sizeLabel == "1×1") 6.dp else 9.dp
+    } else {
+        0.dp
+    }
+    val previewShape = if (isWin11Preview) {
+        androidx.compose.foundation.shape.RoundedCornerShape(previewCorner)
+    } else {
+        RectangleShape
+    }
+
     Box(
         modifier = modifier
+            .clip(previewShape)
             .background(
                 if (isTilesOnly) {
                     Color.Transparent
                 } else {
                     accent.copy(alpha = tileAlpha)
                 },
-                RectangleShape
+                previewShape
             )
             .then(
                 when {
-                    isBlurEnabled && !isTilesOnly -> Modifier.metroGlassBorder(intensity = glassIntensity)
-                    isTilesOnly -> Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), RectangleShape)
-                    tileAlpha < 0.99f -> Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RectangleShape)
+                    isBlurEnabled && !isTilesOnly -> Modifier.metroGlassBorder(
+                        intensity = glassIntensity,
+                        shape = previewShape
+                    )
+                    isTilesOnly -> Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), previewShape)
+                    isWin11Preview -> Modifier.border(
+                        1.dp,
+                        com.example.ui.components.MetroWin11Style.tileBorderBrush(),
+                        previewShape
+                    )
+                    tileAlpha < 0.99f -> Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), previewShape)
                     else -> Modifier
                 }
             )
@@ -504,6 +529,7 @@ private fun PreviewMiniTile(
         if (isBlurEnabled && !isTilesOnly) {
             MetroGlassPaneOverlay(
                 intensity = glassIntensity,
+                cornerRadius = previewCorner,
                 modifier = Modifier.fillMaxSize()
             )
         }

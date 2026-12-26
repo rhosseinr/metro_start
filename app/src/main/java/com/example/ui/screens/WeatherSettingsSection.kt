@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -186,17 +185,21 @@ fun WeatherTileSettingsSection(
     }
 
     // Location-based Weather Section
-    MetroToggleRow(
-        title = stringResource(R.string.weather_use_location_title),
-        subtitle = stringResource(R.string.weather_use_location_subtitle),
-        checked = settings.weatherUseDeviceLocation,
-        onCheckedChange = onToggleUseDeviceLocation,
-        testTag = "weather_use_location_toggle"
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        MetroToggleRow(
+            title = stringResource(R.string.weather_use_location_title),
+            subtitle = stringResource(R.string.weather_use_location_subtitle),
+            checked = settings.weatherUseDeviceLocation,
+            onCheckedChange = onToggleUseDeviceLocation,
+            testTag = "weather_use_location_toggle"
+        )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
             .heightIn(min = 48.dp)
             .background(accent, RectangleShape)
             .clickable(enabled = !isRefreshingWeather) { onDetectLocationNow() }
@@ -265,20 +268,23 @@ fun WeatherTileSettingsSection(
             }
         }
     }
-
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    }
 
     // Temperature unit selector
-    Text(
-        text = stringResource(R.string.weather_unit_title),
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Text(
+            text = stringResource(R.string.weather_unit_title),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         listOf(false to R.string.weather_unit_celsius, true to R.string.weather_unit_fahrenheit)
             .forEach { (isF, labelRes) ->
                 val active = settings.weatherUseFahrenheit == isF
@@ -311,19 +317,22 @@ fun WeatherTileSettingsSection(
                 }
             }
     }
-
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    }
 
     // Global City Search powered by Open-Meteo Geocoding
-    Text(
-        text = stringResource(R.string.weather_search_hint),
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.weather_search_hint),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
             .border(1.5.dp, MaterialTheme.colorScheme.outline, RectangleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RectangleShape)
             .padding(start = 12.dp),
@@ -414,7 +423,8 @@ fun WeatherTileSettingsSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RectangleShape),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             citySearchResults.forEach { result ->
                 Row(
@@ -458,7 +468,6 @@ fun WeatherTileSettingsSection(
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             }
         }
     } else if (searchSubmitted && !isSearchingCities && cityQuery.trim().length >= 2) {
@@ -468,17 +477,20 @@ fun WeatherTileSettingsSection(
             fontSize = 12.sp
         )
     }
-
-    Spacer(Modifier.height(2.dp))
+    }
 
     // Quick preset cities
-    Text(
-        text = stringResource(R.string.weather_preset_cities_title),
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-    FlowRow(
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.weather_preset_cities_title),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -516,4 +528,5 @@ fun WeatherTileSettingsSection(
         fontSize = 12.sp,
         lineHeight = 18.sp
     )
+    }
 }

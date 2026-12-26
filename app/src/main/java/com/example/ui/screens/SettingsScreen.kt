@@ -36,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -306,7 +305,7 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -366,8 +365,6 @@ fun SettingsScreen(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
             // Shared unified live Start preview pinned whenever browsing Personalization
             val isPersonalizationView = when (val d = destination) {
                 is SettingsDestination.Category -> d.category == SettingsCategory.PERSONALIZATION
@@ -379,7 +376,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
                 ) {
                     PersonalizationLivePreview(
                         settings = settings,
@@ -389,7 +386,6 @@ fun SettingsScreen(
                         iconCache = iconCache
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             }
 
             // Hierarchical Drill-Down Animated Content
@@ -456,7 +452,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 16.dp)
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
                         ) {
                             SettingsSubcategoryContent(
                                 subcategory = currentDest.subcategory,
@@ -547,7 +543,6 @@ fun SettingsScreen(
                                 onOpenWidgetPicker = onOpenWidgetPicker,
                                 onUnpinTile = onUnpinTile
                             )
-                            Spacer(Modifier.height(28.dp))
                         }
                     }
                 }

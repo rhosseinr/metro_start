@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +55,7 @@ import com.example.domain.model.WallpaperMode
 import com.example.service.NotificationShadeController
 import com.example.ui.components.ActionCenterSheet
 import com.example.ui.components.MetroGlassStyle
+import com.example.ui.components.MetroWin11Style
 import com.example.ui.components.StartScreenQuickMenuDialog
 import com.example.ui.components.TileCustomizationDialog
 import com.example.ui.components.WidgetPickerOverlay
@@ -104,13 +109,22 @@ fun LauncherRootScreen(
         onUseSystemWallpaperChanged(useSystemWallpaper)
     }
 
-    // Synchronize Android 12+ system wallpaper blur behind window
+    // Synchronize Android 12+ system wallpaper blur behind window (supports both Glass Mode and Win 11 Acrylic)
     val targetSystemBlurPx = if (
         useSystemWallpaper &&
-        uiState.settings.glassModeEnabled &&
-        !uiState.settings.performanceMode
+        MetroWin11Style.isBackdropBlurEnabled(uiState.settings)
     ) {
-        MetroGlassStyle.blurRadiusPx(uiState.settings.glassIntensity, density)
+        val glassPx = if (uiState.settings.glassModeEnabled) {
+            MetroGlassStyle.blurRadiusPx(uiState.settings.glassIntensity, density)
+        } else {
+            0
+        }
+        val acrylicPx = if (uiState.settings.windows11Mode) {
+            MetroWin11Style.acrylicBlurRadiusPx(uiState.settings.win11AcrylicBlurIntensity, density)
+        } else {
+            0
+        }
+        maxOf(glassPx, acrylicPx)
     } else {
         0
     }
@@ -183,14 +197,35 @@ fun LauncherRootScreen(
 
     MetroStartTheme(
         accentColorHex = effectiveAccentHex,
-        themeMode = effectiveSettings.themeMode
+        themeMode = effectiveSettings.themeMode,
+        windows11Mode = effectiveSettings.windows11Mode
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val actionCenterAcrylicBlurDp = if (
+                uiState.activeOverlay == ActiveOverlay.ACTION_CENTER &&
+                MetroWin11Style.isAcrylicActive(effectiveSettings) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            ) {
+                MetroWin11Style.acrylicBlurRadiusDp(effectiveSettings.win11AcrylicBlurIntensity)
+            } else {
+                0.dp
+            }
             // Main 2-page HorizontalPager: Page 0 = Start Screen, Page 1 = All Apps
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !uiState.isEditMode && uiState.activeOverlay == ActiveOverlay.NONE,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (actionCenterAcrylicBlurDp > 0.dp) {
+                            Modifier.blur(
+                                radius = actionCenterAcrylicBlurDp,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
             ) { page ->
                 if (page == 0) {
                     StartScreen(
@@ -274,12 +309,31 @@ fun LauncherRootScreen(
 
             // Optional Windows-style On-Screen Navigation Bar (Back · Start · Search)
             if (uiState.settings.showWindowsNavBar && uiState.activeOverlay == ActiveOverlay.NONE) {
+                val isWin11Nav = effectiveSettings.windows11Mode
+                val navShape = com.example.ui.components.MetroWin11Style.panelShape(isWin11Nav)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.92f), RectangleShape)
                         .navigationBarsPadding()
+                        .then(
+                            if (isWin11Nav) {
+                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .background(
+                            if (isWin11Nav) Color(0xDC1F232C) else Color.Black.copy(alpha = 0.92f),
+                            navShape
+                        )
+                        .then(
+                            if (isWin11Nav) {
+                                Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), navShape)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .height(48.dp)
                         .testTag("windows_nav_bar"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -330,16 +384,21 @@ fun LauncherRootScreen(
                 accentColorHex = effectiveAccentHex,
                 useWindowsStatusBar = effectiveSettings.showWindowsStatusBar,
                 notificationGroups = uiState.notificationGroups,
+                unreadSummary = uiState.unreadSummary,
                 isNotificationAccessEnabled = uiState.isNotificationAccessEnabled,
                 quickActions = uiState.quickActions,
                 onQuickActionClick = viewModel::onQuickActionClick,
                 onReorderQuickAction = viewModel::reorderQuickAction,
                 onDismissNotification = viewModel::dismissNotification,
+                onClearCategory = viewModel::clearNotificationsForCategory,
                 onClearAll = viewModel::clearAllNotifications,
+                onOpenApp = viewModel::openNotificationApp,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
                 onClose = viewModel::closeOverlay,
                 glassModeEnabled = effectiveSettings.glassModeEnabled && !effectiveSettings.performanceMode,
-                glassIntensity = effectiveSettings.glassIntensity
+                glassIntensity = effectiveSettings.glassIntensity,
+                acrylicBlurIntensity = effectiveSettings.win11AcrylicBlurIntensity,
+                performanceMode = effectiveSettings.performanceMode
             )
 
             // Settings Screen Overlay
@@ -524,10 +583,11 @@ fun LauncherRootScreen(
                     )
                     .padding(top = 8.dp, start = 12.dp, end = 12.dp)
             ) {
+                val toastShape = com.example.ui.components.MetroWin11Style.controlShape(effectiveSettings.windows11Mode)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(effectiveAccentHex), RectangleShape)
+                        .background(Color(effectiveAccentHex), toastShape)
                         .clickable { viewModel.clearStatusBanner() }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {

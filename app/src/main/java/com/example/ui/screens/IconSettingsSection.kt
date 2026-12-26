@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,16 +67,17 @@ fun IconPacksAndMonochromeSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // Monochrome Windows glyph controls
-        MetroToggleRow(
-            title = stringResource(R.string.monochrome_icons_title),
-            subtitle = stringResource(R.string.monochrome_icons_subtitle),
-            checked = settings.monochromeIcons,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeIcons = enabled) } },
-            testTag = "setting_monochrome_icons"
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroToggleRow(
+                title = stringResource(R.string.monochrome_icons_title),
+                subtitle = stringResource(R.string.monochrome_icons_subtitle),
+                checked = settings.monochromeIcons,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeIcons = enabled) } },
+                testTag = "setting_monochrome_icons"
+            )
 
         if (settings.monochromeIcons) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,15 +164,18 @@ fun IconPacksAndMonochromeSection(
                 }
             }
         }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        }
 
         // Installed icon packs section
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(R.string.icon_pack_section_title),
                     color = MaterialTheme.colorScheme.onBackground,
@@ -264,6 +267,7 @@ fun IconPacksAndMonochromeSection(
                 )
             }
         }
+        }
     }
 }
 
@@ -279,20 +283,22 @@ fun IconSizesSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = stringResource(R.string.icon_size_section_title),
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = stringResource(R.string.icon_size_section_subtitle),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 16.sp
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.icon_size_section_title),
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = stringResource(R.string.icon_size_section_subtitle),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
 
         IconSizeSliderRow(
             label = stringResource(R.string.icon_size_small_label, (settings.smallTileIconScale * 100).toInt()),

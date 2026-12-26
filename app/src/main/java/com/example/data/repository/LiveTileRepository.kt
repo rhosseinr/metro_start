@@ -86,10 +86,10 @@ class LiveTileRepository @Inject constructor(
     val livePayloadsFlow: Flow<Map<String, LiveTilePayload>> = combine(
         liveTileDao.observeAllPayloads(),
         NotificationBridge.latestPayloadsByPackage,
-        NotificationBridge.badgeCountsByPackage,
+        NotificationBridge.packageBadges,
         NotificationBridge.nowPlayingMedia,
         combine(clockTickerFlow, settingsStore.settingsFlow) { now, settings -> now to settings }
-    ) { cachedEntities, notifPayloads, badges, media, (nowMillis, settings) ->
+    ) { cachedEntities, notifPayloads, packageBadges, media, (nowMillis, settings) ->
         val map = mutableMapOf<String, LiveTilePayload>()
 
         // 1. Persisted Room cache (Weather + Third-Party Live Tile API)
@@ -97,33 +97,49 @@ class LiveTileRepository @Inject constructor(
             map[entity.key] = entity.toDomain()
         }
 
-        // 2. Notification-driven live tiles & badges
+        // 2. Notification-driven live tiles & badges (Messages, Missed Calls, App Notifications)
         for ((pkg, notif) in notifPayloads) {
             if (pkg !in settings.disabledLiveTilePackages) {
-                map[pkg] = notif.copy(badgeCount = badges[pkg] ?: notif.badgeCount)
+                val badgeInfo = packageBadges[pkg]
+                val resolvedSource = when (badgeInfo?.category) {
+                    com.example.domain.model.NotificationCategory.MISSED_CALL -> LiveTileSource.PHONE
+                    com.example.domain.model.NotificationCategory.MESSAGE -> LiveTileSource.MESSAGES
+                    else -> notif.source
+                }
+                map[pkg] = notif.copy(
+                    badgeCount = badgeInfo?.count ?: notif.badgeCount,
+                    source = resolvedSource
+                )
             }
         }
-        // Ensure badges propagate even if package has only badge counts
-        for ((pkg, count) in badges) {
-            if (count > 0 && !map.containsKey(pkg) && pkg !in settings.disabledLiveTilePackages) {
+        // Ensure badges propagate with their category even if package has only badge metadata
+        for ((pkg, badgeInfo) in packageBadges) {
+            if (badgeInfo.count > 0 && !map.containsKey(pkg) && pkg !in settings.disabledLiveTilePackages) {
+                val source = when (badgeInfo.category) {
+                    com.example.domain.model.NotificationCategory.MISSED_CALL -> LiveTileSource.PHONE
+                    com.example.domain.model.NotificationCategory.MESSAGE -> LiveTileSource.MESSAGES
+                    com.example.domain.model.NotificationCategory.APP -> LiveTileSource.NOTIFICATION
+                }
                 map[pkg] = LiveTilePayload(
                     key = pkg,
                     title = "",
                     body = "",
-                    badgeCount = count,
+                    badgeCount = badgeInfo.count,
                     animationType = LiveTileAnimationType.STATIC,
-                    source = LiveTileSource.NOTIFICATION
+                    source = source
                 )
             }
         }
 
-        // 3. Music / MediaSession now playing
+        // 3. Music / MediaSession now playing (preserve any unread badge count on the same package)
         if (media != null && media.packageName !in settings.disabledLiveTilePackages) {
+            val existingBadge = packageBadges[media.packageName]?.count ?: 0
             map[media.packageName] = LiveTilePayload(
                 key = media.packageName,
                 title = media.title.ifBlank { "Now Playing" },
                 body = media.artist,
                 subtitle = if (media.isPlaying) "Playing" else "Paused",
+                badgeCount = existingBadge,
                 animationType = LiveTileAnimationType.SLIDE_UP,
                 source = LiveTileSource.MEDIA
             )

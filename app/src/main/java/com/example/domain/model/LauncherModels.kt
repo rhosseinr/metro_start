@@ -268,6 +268,13 @@ data class QuickActionState(
     val subtitle: String? = null
 )
 
+@Serializable
+enum class NotificationCategory {
+    MESSAGE,
+    MISSED_CALL,
+    APP
+}
+
 @Immutable
 data class ActionCenterNotification(
     val key: String,
@@ -276,14 +283,49 @@ data class ActionCenterNotification(
     val title: String,
     val text: String,
     val postTimeMillis: Long,
-    val isClearable: Boolean
+    val isClearable: Boolean,
+    val category: NotificationCategory = NotificationCategory.APP,
+    val unreadCount: Int = 1
 )
 
 @Immutable
 data class NotificationGroup(
     val packageName: String,
     val appName: String,
-    val notifications: List<ActionCenterNotification>
+    val notifications: List<ActionCenterNotification>,
+    val unreadCount: Int = notifications.sumOf { it.unreadCount.coerceAtLeast(1) }
+) {
+    val primaryCategory: NotificationCategory
+        get() = when {
+            notifications.any { it.category == NotificationCategory.MISSED_CALL } -> NotificationCategory.MISSED_CALL
+            notifications.any { it.category == NotificationCategory.MESSAGE } -> NotificationCategory.MESSAGE
+            else -> NotificationCategory.APP
+        }
+
+    val latestPostTimeMillis: Long
+        get() = notifications.maxOfOrNull { it.postTimeMillis } ?: 0L
+}
+
+@Immutable
+data class UnreadSummary(
+    val messages: Int = 0,
+    val missedCalls: Int = 0,
+    val appNotifications: Int = 0
+) {
+    val total: Int get() = messages + missedCalls + appNotifications
+
+    fun countFor(category: NotificationCategory?): Int = when (category) {
+        null -> total
+        NotificationCategory.MESSAGE -> messages
+        NotificationCategory.MISSED_CALL -> missedCalls
+        NotificationCategory.APP -> appNotifications
+    }
+}
+
+@Immutable
+data class PackageBadgeInfo(
+    val count: Int,
+    val category: NotificationCategory = NotificationCategory.APP
 )
 
 @Immutable
@@ -352,7 +394,9 @@ data class LauncherSettings(
     val quickActionOrder: List<QuickActionType> = QuickActionType.entries,
     val disabledLiveTilePackages: Set<String> = emptySet(),
     val hiddenAppKeys: Set<String> = emptySet(),
-    val clockTileStyle: ClockTileStyle = ClockTileStyle.FLIP_HYBRID
+    val clockTileStyle: ClockTileStyle = ClockTileStyle.FLIP_HYBRID,
+    val windows11Mode: Boolean = false,
+    val win11AcrylicBlurIntensity: Float = 0.60f
 ) {
     val unitColumns: Int get() = (mediumColumns.coerceIn(3, 4)) * 2
 

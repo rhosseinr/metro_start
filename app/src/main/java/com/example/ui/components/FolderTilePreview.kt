@@ -40,6 +40,7 @@ import com.example.data.icon.TileIconCache
 import com.example.domain.model.FolderPreviewStyle
 import com.example.domain.model.TileItem
 import com.example.domain.model.TileSize
+import com.example.ui.theme.LocalIsWindows11
 
 /**
  * Renders the customizable Windows 10 Mobile folder tile preview surface.
@@ -57,7 +58,8 @@ fun FolderTilePreviewContent(
     useChildColorsOverride: Boolean? = null,
     labelOverride: String? = null,
     iconRenderConfig: IconRenderConfig? = null,
-    iconSizeScale: Float = 1.0f
+    iconSizeScale: Float = 1.0f,
+    reserveForBadge: Boolean = false
 ) {
     val effectiveIconConfig = iconRenderConfig ?: remember(monochromeIcons) {
         IconRenderConfig(monochrome = monochromeIcons)
@@ -83,15 +85,23 @@ fun FolderTilePreviewContent(
             isCompact -> 4.5.dp
             else -> 7.dp
         }
+        val innerBottomPad = if (showLabel && !isSmall) {
+            if (isCompact) 13.dp else 17.dp
+        } else {
+            outerPad
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(outerPad)
+                .padding(
+                    start = outerPad,
+                    end = outerPad,
+                    top = outerPad,
+                    bottom = innerBottomPad
+                )
         ) {
-            val contentModifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = bottomReserve)
+            val contentModifier = Modifier.fillMaxSize()
 
             when (style) {
                 FolderPreviewStyle.GRID_2X2 -> FolderPreviewGrid(
@@ -180,14 +190,15 @@ fun FolderTilePreviewContent(
                     modifier = contentModifier
                 )
             }
+        }
 
-            if (showLabel) {
-                FolderPreviewBottomLabel(
-                    text = displayLabel,
-                    isSmall = isSmall,
-                    isCompact = isCompact
-                )
-            }
+        if (showLabel) {
+            UnifiedTileBottomLabel(
+                text = displayLabel,
+                tileSize = tile.size,
+                isCompact = isCompact,
+                reserveForBadge = reserveForBadge
+            )
         }
     }
 }
@@ -206,6 +217,7 @@ private fun FolderPreviewGrid(
     iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
+    val cellShape = MetroWin11Style.miniCellShape(LocalIsWindows11.current)
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(spacing)
@@ -225,10 +237,10 @@ private fun FolderPreviewGrid(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(cellBg, RectangleShape)
+                            .background(cellBg, cellShape)
                             .then(
                                 if (child != null && useChildColors && child.customColorHex != null) {
-                                    Modifier.border(0.5.dp, Color.White.copy(alpha = 0.25f), RectangleShape)
+                                    Modifier.border(0.5.dp, Color.White.copy(alpha = 0.25f), cellShape)
                                 } else {
                                     Modifier
                                 }
@@ -269,6 +281,7 @@ private fun FolderPreviewHeroSplit(
     val lead = children.getOrNull(0)
     val second = children.getOrNull(1)
     val third = children.getOrNull(2)
+    val cellShape = MetroWin11Style.miniCellShape(LocalIsWindows11.current)
 
     Row(
         modifier = modifier,
@@ -278,7 +291,7 @@ private fun FolderPreviewHeroSplit(
             modifier = Modifier
                 .weight(1.35f)
                 .fillMaxHeight()
-                .background(resolveFolderPreviewCellColor(lead, useChildColors, accentColorHex), RectangleShape),
+                .background(resolveFolderPreviewCellColor(lead, useChildColors, accentColorHex), cellShape),
             contentAlignment = Alignment.Center
         ) {
             if (lead != null) {
@@ -307,7 +320,7 @@ private fun FolderPreviewHeroSplit(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .background(resolveFolderPreviewCellColor(child, useChildColors, accentColorHex), RectangleShape),
+                        .background(resolveFolderPreviewCellColor(child, useChildColors, accentColorHex), cellShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (child != null) {
@@ -344,6 +357,7 @@ private fun FolderPreviewListStack(
     iconRenderConfig: IconRenderConfig,
     modifier: Modifier = Modifier
 ) {
+    val cellShape = MetroWin11Style.miniCellShape(LocalIsWindows11.current)
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(spacing)
@@ -355,7 +369,7 @@ private fun FolderPreviewListStack(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(resolveFolderPreviewCellColor(child, useChildColors, accentColorHex), RectangleShape)
+                    .background(resolveFolderPreviewCellColor(child, useChildColors, accentColorHex), cellShape)
                     .padding(horizontal = if (isSmall || isCompact) 2.5.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isSmall) Arrangement.Center else Arrangement.Start
@@ -406,6 +420,7 @@ private fun FolderPreviewSingleIcon(
 ) {
     val lead = children.firstOrNull()
     val tint = contentTintForCell(lead, useChildColors)
+    val cellShape = MetroWin11Style.miniCellShape(LocalIsWindows11.current)
     Box(
         modifier = modifier
             .background(
@@ -414,7 +429,7 @@ private fun FolderPreviewSingleIcon(
                 } else {
                     Color.White.copy(alpha = 0.14f)
                 },
-                RectangleShape
+                cellShape
             )
     ) {
         if (lead != null) {
@@ -486,24 +501,6 @@ private fun FolderMiniIcon(
     }
 }
 
-@Composable
-private fun BoxScope.FolderPreviewBottomLabel(text: String, isSmall: Boolean, isCompact: Boolean = false) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = when {
-            isSmall -> 10.sp
-            isCompact -> 9.5.sp
-            else -> 12.sp
-        },
-        fontWeight = FontWeight.Normal,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(start = 1.dp, end = 4.dp, bottom = 0.dp)
-    )
-}
 
 private fun resolveFolderPreviewCellColor(
     child: TileItem?,

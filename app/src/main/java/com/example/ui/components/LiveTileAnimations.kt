@@ -506,24 +506,12 @@ fun PhotosCarouselLiveFace(
         }
 
         if (showLabel) {
-            Text(
+            UnifiedTileBottomLabel(
                 text = tile.label,
-                color = Color.White,
-                fontSize = when {
-                    tile.size == TileSize.SMALL -> 9.5.sp
-                    isCompact -> 10.sp
-                    else -> 12.sp
-                },
-                fontWeight = FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(
-                        start = if (isCompact) 5.dp else 7.dp,
-                        end = if (isCompact) 14.dp else 24.dp,
-                        bottom = if (isCompact) 3.dp else 5.dp
-                    )
+                tileSize = tile.size,
+                isCompact = isCompact,
+                withShadow = true,
+                reserveForBadge = false
             )
         }
     }

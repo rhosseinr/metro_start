@@ -85,6 +85,8 @@ class LauncherSettingsStore @Inject constructor(
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
         val HIDDEN_APP_KEYS = stringSetPreferencesKey("hidden_app_keys")
         val CLOCK_TILE_STYLE = stringPreferencesKey("clock_tile_style")
+        val WINDOWS_11_MODE = booleanPreferencesKey("windows_11_mode")
+        val WIN11_ACRYLIC_BLUR_INTENSITY = floatPreferencesKey("win11_acrylic_blur_intensity")
         val WIDGET_TILE_STYLE_MIGRATED = booleanPreferencesKey("widget_tile_style_migrated")
     }
 
@@ -169,7 +171,9 @@ class LauncherSettingsStore @Inject constructor(
             hiddenAppKeys = prefs[Keys.HIDDEN_APP_KEYS] ?: emptySet(),
             clockTileStyle = runCatching {
                 ClockTileStyle.valueOf(prefs[Keys.CLOCK_TILE_STYLE] ?: ClockTileStyle.FLIP_HYBRID.name)
-            }.getOrDefault(ClockTileStyle.FLIP_HYBRID)
+            }.getOrDefault(ClockTileStyle.FLIP_HYBRID),
+            windows11Mode = prefs[Keys.WINDOWS_11_MODE] ?: false,
+            win11AcrylicBlurIntensity = (prefs[Keys.WIN11_ACRYLIC_BLUR_INTENSITY] ?: 0.60f).coerceIn(0.0f, 1.0f)
         )
     }
 
@@ -233,6 +237,8 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] = next.disabledLiveTilePackages
             prefs[Keys.HIDDEN_APP_KEYS] = next.hiddenAppKeys
             prefs[Keys.CLOCK_TILE_STYLE] = next.clockTileStyle.name
+            prefs[Keys.WINDOWS_11_MODE] = next.windows11Mode
+            prefs[Keys.WIN11_ACRYLIC_BLUR_INTENSITY] = next.win11AcrylicBlurIntensity.coerceIn(0.0f, 1.0f)
         }
     }
 
