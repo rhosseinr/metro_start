@@ -98,7 +98,11 @@ object TilePackingEngine {
     ): List<TileItem> {
         val updated = items.map { item ->
             if (item.id == tileId) {
-                val allowed = if (item.isFolder) TileSize.allowedForFolder() else TileSize.allowedForTile(unitColumns)
+                val allowed = when {
+                    item.isFolder -> TileSize.allowedForFolder()
+                    item.tileType == TileType.WIDGET -> TileSize.allowedForWidget()
+                    else -> TileSize.allowedForTile(unitColumns)
+                }
                 val safeSize = if (newSize in allowed) newSize else allowed.first()
                 item.copy(size = safeSize)
             } else {
@@ -124,8 +128,10 @@ object TilePackingEngine {
         val dragged = items.find { it.id == draggedId } ?: return pack(items, unitColumns)
         val target = items.find { it.id == targetId } ?: return pack(items, unitColumns)
 
-        // Folders cannot be nested inside another folder
-        if (dragged.isFolder) return pack(items, unitColumns)
+        // Folders cannot be nested inside another folder, and widgets stay top-level on Start
+        if (dragged.isFolder || dragged.tileType == TileType.WIDGET || target.tileType == TileType.WIDGET) {
+            return pack(items, unitColumns)
+        }
 
         val updated = if (target.isFolder) {
             val childCopy = dragged.copy(

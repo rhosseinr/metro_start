@@ -69,7 +69,7 @@ enum class SettingsCategory(
     ),
     APPS(
         title = "Apps & shortcuts",
-        subtitle = "Recently added, hidden apps, pin website",
+        subtitle = "Recently added, hidden apps, widgets & links",
         icon = Icons.Outlined.Apps,
         sectionGroup = SettingsSectionGroup.EXPERIENCE
     ),
@@ -218,10 +218,10 @@ enum class SettingsSubcategory(
     ),
     PIN_SHORTCUTS(
         category = SettingsCategory.APPS,
-        title = "Pin shortcuts",
-        description = "Pin websites directly onto your Start screen",
+        title = "Widgets & shortcuts",
+        description = "Add Android widgets or pin websites onto your Start screen",
         icon = Icons.Outlined.Link,
-        searchKeywords = listOf("website", "pin", "shortcut", "url", "bookmark", "سایت", "میانبر"),
+        searchKeywords = listOf("widget", "widgets", "ویجت", "add widget", "website", "pin", "shortcut", "url", "bookmark", "سایت", "میانبر"),
         subcategoryGroupTitle = "Start shortcuts"
     ),
 

@@ -24,6 +24,7 @@ import com.example.domain.model.ThemeMode
 import com.example.domain.model.WallpaperMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -84,6 +85,7 @@ class LauncherSettingsStore @Inject constructor(
         val DISABLED_LIVE_TILE_PACKAGES = stringSetPreferencesKey("disabled_live_tile_packages")
         val HIDDEN_APP_KEYS = stringSetPreferencesKey("hidden_app_keys")
         val CLOCK_TILE_STYLE = stringPreferencesKey("clock_tile_style")
+        val WIDGET_TILE_STYLE_MIGRATED = booleanPreferencesKey("widget_tile_style_migrated")
     }
 
     private fun readSettings(prefs: Preferences): LauncherSettings {
@@ -231,6 +233,16 @@ class LauncherSettingsStore @Inject constructor(
             prefs[Keys.DISABLED_LIVE_TILE_PACKAGES] = next.disabledLiveTilePackages
             prefs[Keys.HIDDEN_APP_KEYS] = next.hiddenAppKeys
             prefs[Keys.CLOCK_TILE_STYLE] = next.clockTileStyle.name
+        }
+    }
+
+    suspend fun shouldMigrateWidgetTileStyle(): Boolean {
+        return context.metroDataStore.data.first()[Keys.WIDGET_TILE_STYLE_MIGRATED] != true
+    }
+
+    suspend fun markWidgetTileStyleMigrated() {
+        context.metroDataStore.edit { prefs ->
+            prefs[Keys.WIDGET_TILE_STYLE_MIGRATED] = true
         }
     }
 }

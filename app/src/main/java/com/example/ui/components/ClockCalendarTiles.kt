@@ -218,14 +218,14 @@ fun CalendarFrontFace(
                 label = tile.label
             )
 
-            TileSize.WIDE -> CalendarWideFace(
+            TileSize.WIDE, TileSize.FULL_WIDE -> CalendarWideFace(
                 snap = snap,
                 payload = payload,
                 hasEvent = hasEvent,
                 isCompact = isWideCompact
             )
 
-            TileSize.LARGE -> CalendarLargeFace(
+            TileSize.LARGE, TileSize.FULL_LARGE -> CalendarLargeFace(
                 snap = snap,
                 payload = payload,
                 hasEvent = hasEvent,
@@ -954,7 +954,7 @@ fun ClockLiveTileContent(
                 )
             }
 
-            TileSize.WIDE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
+            TileSize.WIDE, TileSize.FULL_WIDE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
                 ClockWideDigitalOnlyFace(
                     payload = payload,
                     snap = snap,
@@ -970,7 +970,7 @@ fun ClockLiveTileContent(
                 )
             }
 
-            TileSize.LARGE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
+            TileSize.LARGE, TileSize.FULL_LARGE -> if (style == com.example.domain.model.ClockTileStyle.DIGITAL) {
                 ClockLargeDigitalOnlyFace(
                     payload = payload,
                     snap = snap,
@@ -1595,7 +1595,7 @@ fun ClockAnalogBackFace(
                 }
             }
 
-            TileSize.WIDE -> {
+            TileSize.WIDE, TileSize.FULL_WIDE -> {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1652,7 +1652,7 @@ fun ClockAnalogBackFace(
                 }
             }
 
-            TileSize.LARGE -> {
+            TileSize.LARGE, TileSize.FULL_LARGE -> {
                 ClockLargeDualFace(
                     payload = payload,
                     snap = snap,

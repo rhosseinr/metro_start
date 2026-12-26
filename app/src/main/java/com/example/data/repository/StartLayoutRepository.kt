@@ -74,6 +74,7 @@ class StartLayoutRepository @Inject constructor(
         val existingFolders = folderDao.getAllFoldersOnce()
         if (existingTiles.isNotEmpty() || existingFolders.isNotEmpty()) {
             relinkUnboundDefaultTiles(installedApps)
+            migrateLegacyTransparentWidgetsIfNeeded()
             return
         }
 
@@ -135,6 +136,26 @@ class StartLayoutRepository @Inject constructor(
         }
     }
 
+    private suspend fun migrateLegacyTransparentWidgetsIfNeeded() {
+        if (!settingsStore.shouldMigrateWidgetTileStyle()) return
+        val currentTiles = tileDao.getAllTilesOnce()
+        val hasLegacyTransparentWidget = currentTiles.any {
+            it.tileType == TileType.WIDGET.name && it.customColorHex == 0x00000000L
+        }
+        if (hasLegacyTransparentWidget) {
+            val updated = currentTiles.map { entity ->
+                if (entity.tileType == TileType.WIDGET.name && entity.customColorHex == 0x00000000L) {
+                    entity.copy(customColorHex = null)
+                } else {
+                    entity
+                }
+            }
+            val folders = folderDao.getAllFoldersOnce()
+            layoutTxDao.replaceEntireLayout(tileDao, folderDao, folders, updated)
+        }
+        settingsStore.markWidgetTileStyleMigrated()
+    }
+
     suspend fun resetToDefaultLayout(installedApps: List<AppEntry>) {
         val settings = settingsStore.settingsFlow.first()
         val defaultTiles = buildDefaultWindowsStartLayout(installedApps)
@@ -180,22 +201,28 @@ class StartLayoutRepository @Inject constructor(
         persistPackedLayout(TilePackingEngine.pack(current + newTile, settings.unitColumns))
     }
 
-    suspend fun pinWidget(appWidgetId: Int, label: String, size: TileSize = TileSize.WIDE) {
+    suspend fun pinWidget(
+        appWidgetId: Int,
+        label: String,
+        size: TileSize = TileSize.FULL_WIDE,
+        customColorHex: Long? = null
+    ) {
         val current = startItemsFlow.first()
-        val settings = settingsStore.settingsFlow.first()
         val newTile = TileItem(
             id = "widget_$appWidgetId",
             packageName = "com.metrostart.widget",
             className = "",
-            label = label,
+            label = label.ifBlank { "Widget" },
             size = size,
             row = 0,
             col = 0,
             tileType = TileType.WIDGET,
+            customColorHex = customColorHex,
             liveTileEnabled = false,
             sortOrder = current.size,
             widgetId = appWidgetId
         )
+        val settings = settingsStore.settingsFlow.first()
         persistPackedLayout(TilePackingEngine.pack(current + newTile, settings.unitColumns))
     }
 

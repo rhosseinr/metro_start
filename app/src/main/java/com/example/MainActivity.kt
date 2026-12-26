@@ -21,8 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.domain.model.TileSize
 import com.example.ui.screens.LauncherRootScreen
 import com.example.ui.state.LauncherViewModel
+import com.example.widget.MetroWidgetHost
+import com.example.widget.WidgetProviderItem
 import dagger.hilt.android.AndroidEntryPoint
 
 /**
@@ -41,6 +47,26 @@ class MainActivity : ComponentActivity() {
     private var hideSystemStatusBar = false
     private var lastRequestedSystemBlurPx = 0
     private var crossWindowBlurListener: Consumer<Boolean>? = null
+
+    private var pendingWidgetId: Int = -1
+    private var pendingWidgetLabel: String = ""
+    private var pendingWidgetSize: TileSize = TileSize.FULL_WIDE
+    private var pendingWidgetInfo: AppWidgetProviderInfo? = null
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId)
+            ?: pendingWidgetId
+        val info = pendingWidgetInfo ?: viewModel.widgetHost.getProviderInfo(widgetId)
+        val label = pendingWidgetLabel
+        val size = pendingWidgetSize
+        if (result.resultCode == RESULT_OK && widgetId >= 0 && info != null) {
+            onWidgetBound(widgetId, info, label, size)
+        } else {
+            cancelPendingWidget(R.string.widget_bind_denied)
+        }
+    }
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -90,8 +116,108 @@ class MainActivity : ComponentActivity() {
                 homePressSignal = homePressSignal,
                 onReplaceSystemStatusBarChanged = ::applySystemStatusBarVisibility,
                 onUseSystemWallpaperChanged = ::applySystemWallpaperFlag,
-                onBackgroundBlurChanged = ::applySystemWallpaperBlur
+                onBackgroundBlurChanged = ::applySystemWallpaperBlur,
+                onRequestAddWidget = ::beginAddWidget,
+                onRequestReconfigureWidget = ::reconfigureWidget
             )
+        }
+    }
+
+    private fun beginAddWidget(item: WidgetProviderItem) {
+        if (pendingWidgetId >= 0) {
+            viewModel.widgetHost.deleteWidgetId(pendingWidgetId)
+            clearPendingWidget()
+        }
+        val widgetId = runCatching { viewModel.widgetHost.allocateWidgetId() }.getOrElse {
+            viewModel.showWidgetFeedback(getString(R.string.widget_configure_failed))
+            return
+        }
+        pendingWidgetId = widgetId
+        pendingWidgetLabel = item.widgetLabel
+        pendingWidgetSize = item.suggestedSize
+        pendingWidgetInfo = item.info
+
+        if (viewModel.widgetHost.tryBindWidget(widgetId, item.info)) {
+            onWidgetBound(widgetId, item.info, item.widgetLabel, item.suggestedSize)
+        } else {
+            val launched = runCatching {
+                bindWidgetLauncher.launch(viewModel.widgetHost.createBindIntent(widgetId, item.info))
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                cancelPendingWidget(R.string.widget_configure_failed)
+            }
+        }
+    }
+
+    private fun onWidgetBound(
+        widgetId: Int,
+        info: AppWidgetProviderInfo,
+        label: String,
+        size: TileSize
+    ) {
+        if (viewModel.widgetHost.needsInitialConfiguration(info)) {
+            val launched = viewModel.widgetHost.startConfigureActivity(
+                activity = this,
+                widgetId = widgetId,
+                requestCode = MetroWidgetHost.REQUEST_CONFIGURE_WIDGET
+            )
+            if (!launched) {
+                cancelPendingWidget(R.string.widget_configure_failed)
+            }
+        } else {
+            finalizeWidgetPin(widgetId, label, size)
+        }
+    }
+
+    private fun finalizeWidgetPin(widgetId: Int, label: String, size: TileSize) {
+        clearPendingWidget()
+        viewModel.pinWidgetToStart(widgetId = widgetId, label = label, size = size)
+    }
+
+    private fun cancelPendingWidget(messageResId: Int) {
+        if (pendingWidgetId >= 0) {
+            viewModel.widgetHost.deleteWidgetId(pendingWidgetId)
+        }
+        clearPendingWidget()
+        viewModel.showWidgetFeedback(getString(messageResId))
+    }
+
+    private fun clearPendingWidget() {
+        pendingWidgetId = -1
+        pendingWidgetLabel = ""
+        pendingWidgetSize = TileSize.FULL_WIDE
+        pendingWidgetInfo = null
+    }
+
+    private fun reconfigureWidget(widgetId: Int) {
+        val launched = viewModel.widgetHost.startConfigureActivity(
+            activity = this,
+            widgetId = widgetId,
+            requestCode = MetroWidgetHost.REQUEST_RECONFIGURE_WIDGET
+        )
+        if (!launched) {
+            viewModel.showWidgetFeedback(getString(R.string.widget_configure_failed))
+        }
+    }
+
+    @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            MetroWidgetHost.REQUEST_CONFIGURE_WIDGET -> {
+                val widgetId = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId)
+                    ?: pendingWidgetId
+                if (resultCode == RESULT_OK && widgetId >= 0) {
+                    finalizeWidgetPin(widgetId, pendingWidgetLabel, pendingWidgetSize)
+                } else {
+                    cancelPendingWidget(R.string.widget_configure_cancelled)
+                }
+            }
+            MetroWidgetHost.REQUEST_RECONFIGURE_WIDGET -> {
+                // Provider updates its own RemoteViews when configuration completes.
+            }
         }
     }
 

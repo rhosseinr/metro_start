@@ -124,7 +124,9 @@ fun SettingsSubcategoryContent(
     onUnhideAllApps: () -> Unit = {},
     permissionsSnapshot: AppPermissionsSnapshot = AppPermissionsSnapshot(),
     onRefreshPermissions: () -> Unit = {},
-    onRequestRuntimePermission: (AppPermissionId) -> Unit = {}
+    onRequestRuntimePermission: (AppPermissionId) -> Unit = {},
+    onOpenWidgetPicker: () -> Unit = {},
+    onUnpinTile: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1408,6 +1410,91 @@ fun SettingsSubcategoryContent(
             }
 
             SettingsSubcategory.PIN_SHORTCUTS -> {
+                Text(
+                    text = stringResource(R.string.widget_settings_section_title),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.widget_settings_section_desc),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                MetroFlatButton(
+                    label = stringResource(R.string.widget_settings_add_button),
+                    accent = accent,
+                    onClick = onOpenWidgetPicker,
+                    testTag = "setting_add_widget"
+                )
+
+                val pinnedWidgets = remember(tiles) {
+                    tiles.filter { it.tileType == TileType.WIDGET }
+                }
+                Text(
+                    text = stringResource(R.string.widget_settings_pinned_title, pinnedWidgets.size),
+                    color = accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (pinnedWidgets.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.widget_settings_no_pinned),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        pinnedWidgets.forEach { widgetTile ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RectangleShape)
+                                    .clickable { onCustomizeTile(widgetTile.id) }
+                                    .padding(start = 12.dp, end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = widgetTile.label,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = widgetTile.size.displayName,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable { onUnpinTile(widgetTile.id) }
+                                        .padding(horizontal = 12.dp)
+                                        .testTag("settings_unpin_widget_${widgetTile.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Unpin",
+                                        color = Color(0xFFE81123),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
                 Text(
                     text = "Website tiles",
                     color = MaterialTheme.colorScheme.onBackground,

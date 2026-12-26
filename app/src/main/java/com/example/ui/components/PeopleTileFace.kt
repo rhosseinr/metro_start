@@ -137,7 +137,7 @@ private fun resolvePeopleBubbleLayout(size: TileSize, contactCount: Int): People
         )
     }
 
-    TileSize.WIDE -> when {
+    TileSize.WIDE, TileSize.FULL_WIDE -> when {
         contactCount <= 1 -> PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0)))
         contactCount == 2 -> PeopleBubbleLayout(2, 1, listOf(PeopleBubbleSlot(0, 0), PeopleBubbleSlot(1, 0)))
         contactCount == 3 -> PeopleBubbleLayout(
@@ -182,7 +182,7 @@ private fun resolvePeopleBubbleLayout(size: TileSize, contactCount: Int): People
         )
     }
 
-    TileSize.LARGE -> when {
+    TileSize.LARGE, TileSize.FULL_LARGE -> when {
         contactCount <= 1 -> PeopleBubbleLayout(1, 1, listOf(PeopleBubbleSlot(0, 0)))
         contactCount <= 4 -> PeopleBubbleLayout(
             cols = 2,
@@ -347,8 +347,8 @@ fun PeoplePlaceholderFrontFace(
             val previewCount = when (tile.size) {
                 TileSize.SMALL -> 4
                 TileSize.MEDIUM -> 9
-                TileSize.WIDE -> 12
-                TileSize.LARGE -> 10
+                TileSize.WIDE, TileSize.FULL_WIDE -> 12
+                TileSize.LARGE, TileSize.FULL_LARGE -> 10
             }
             resolvePeopleBubbleLayout(tile.size, previewCount)
         }

@@ -29,8 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,7 +51,9 @@ import com.example.domain.model.WallpaperMode
 import com.example.service.NotificationShadeController
 import com.example.ui.components.ActionCenterSheet
 import com.example.ui.components.MetroGlassStyle
+import com.example.ui.components.StartScreenQuickMenuDialog
 import com.example.ui.components.TileCustomizationDialog
+import com.example.ui.components.WidgetPickerOverlay
 import com.example.ui.components.WindowsStatusBar
 import com.example.ui.components.metroTopBarPadding
 import com.example.ui.components.rememberWindowsStatusBarHeight
@@ -57,6 +61,7 @@ import com.example.ui.state.ActiveOverlay
 import com.example.ui.state.LauncherViewModel
 import com.example.ui.theme.MetroStartTheme
 import com.example.ui.theme.rememberAndroidDynamicAccentHex
+import com.example.widget.WidgetProviderItem
 import kotlinx.coroutines.launch
 
 /**
@@ -73,7 +78,9 @@ fun LauncherRootScreen(
     homePressSignal: Int,
     onReplaceSystemStatusBarChanged: (Boolean) -> Unit = {},
     onUseSystemWallpaperChanged: (Boolean) -> Unit = {},
-    onBackgroundBlurChanged: (Int) -> Unit = {}
+    onBackgroundBlurChanged: (Int) -> Unit = {},
+    onRequestAddWidget: (WidgetProviderItem) -> Unit = {},
+    onRequestReconfigureWidget: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -81,6 +88,7 @@ fun LauncherRootScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
     val windowsStatusBarHeight = rememberWindowsStatusBarHeight()
+    var showStartQuickMenu by remember { mutableStateOf(false) }
 
     val useSystemWallpaper = uiState.settings.showBackgroundPicture &&
         !uiState.settings.performanceMode &&
@@ -126,6 +134,7 @@ fun LauncherRootScreen(
     // Pressing hardware/gesture Home returns smoothly to Start screen (page 0)
     LaunchedEffect(homePressSignal) {
         if (homePressSignal > 0) {
+            showStartQuickMenu = false
             viewModel.closeOverlay()
             viewModel.exitEditMode()
             viewModel.collapseFolder()
@@ -210,6 +219,8 @@ fun LauncherRootScreen(
                         onOpenAllApps = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
                         onSwipeDownNotificationCenter = handleSwipeDownNotificationCenter,
                         onDoubleTapEmptySpace = viewModel::onDoubleTapEmptyStartSpace,
+                        onLongPressEmptySpace = { showStartQuickMenu = true },
+                        onOpenAddWidget = viewModel::openWidgetPicker,
                         onVisibleTilesChanged = viewModel::onVisibleTilesChanged,
                         contacts = uiState.contacts,
                         onToggleTileLive = viewModel::setTileLiveEnabled,
@@ -378,7 +389,31 @@ fun LauncherRootScreen(
                     onSelectIconPack = viewModel::selectIconPack,
                     hiddenApps = uiState.hiddenApps,
                     onUnhideApp = viewModel::unhideAppInAllApps,
-                    onUnhideAllApps = viewModel::unhideAllApps
+                    onUnhideAllApps = viewModel::unhideAllApps,
+                    onOpenWidgetPicker = viewModel::openWidgetPicker,
+                    onUnpinTile = viewModel::unpinTile
+                )
+            }
+
+            // Android AppWidget Picker Overlay
+            if (uiState.activeOverlay == ActiveOverlay.WIDGET_PICKER) {
+                WidgetPickerOverlay(
+                    widgetHost = viewModel.widgetHost,
+                    accentColorHex = effectiveAccentHex,
+                    useWindowsStatusBar = effectiveSettings.showWindowsStatusBar,
+                    onSelectWidget = onRequestAddWidget,
+                    onClose = viewModel::closeOverlay
+                )
+            }
+
+            // Start Screen Empty-Space Quick Menu
+            if (showStartQuickMenu) {
+                StartScreenQuickMenuDialog(
+                    accentColorHex = effectiveAccentHex,
+                    onAddWidget = viewModel::openWidgetPicker,
+                    onPinWebsite = viewModel::openPinShortcutsSettings,
+                    onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                    onDismiss = { showStartQuickMenu = false }
                 )
             }
 
@@ -421,6 +456,18 @@ fun LauncherRootScreen(
                     hideLabelsOnSmallTiles = effectiveSettings.hideLabelsOnSmallTiles,
                     onManageGooglePhotos = viewModel::openPhotosTileSettings,
                     onManageWeather = viewModel::openWeatherTileSettings,
+                    widgetProviderInfo = if (customizing.tileType == com.example.domain.model.TileType.WIDGET) {
+                        viewModel.widgetHost.getProviderInfo(customizing.widgetId)
+                    } else {
+                        null
+                    },
+                    canReconfigureWidget = customizing.tileType == com.example.domain.model.TileType.WIDGET &&
+                        viewModel.widgetHost.canReconfigure(customizing.widgetId),
+                    onReconfigureWidget = {
+                        if (customizing.widgetId >= 0) {
+                            onRequestReconfigureWidget(customizing.widgetId)
+                        }
+                    },
                     onUngroup = when {
                         customizing.isFolder -> { { viewModel.ungroupFolder(customizing.id) } }
                         customizing.folderId != null -> {

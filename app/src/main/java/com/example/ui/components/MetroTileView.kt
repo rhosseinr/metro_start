@@ -76,13 +76,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -189,8 +192,10 @@ fun MetroTileView(
         settings.wallpaperMode != WallpaperMode.NONE
     val isTilesOnlyMode = hasActiveBackground &&
         settings.backgroundDisplayMode == BackgroundDisplayMode.TILES_ONLY
+    val isWidget = tile.tileType == TileType.WIDGET
+    val isWidgetTransparent = isWidget && tile.customColorHex == 0x00000000L
     val isGlassMode = settings.glassModeEnabled && !settings.performanceMode
-    val isGlassTileSurface = isGlassMode && tile.tileType != TileType.WIDGET
+    val isGlassTileSurface = isGlassMode && !isWidgetTransparent
     val isAcrylicOverlayTile = isGlassTileSurface && !(tile.tileType == TileType.PHOTOS && tile.liveTileEnabled)
 
     val baseColor = Color(tile.customColorHex ?: settings.accentColorHex)
@@ -203,7 +208,7 @@ fun MetroTileView(
         settings.transparentTiles -> settings.tileOpacity.coerceAtLeast(0.55f)
         else -> 1f
     }
-    val tileSurfaceColor = baseColor.copy(alpha = effectiveAlpha)
+    val tileSurfaceColor = if (isWidgetTransparent) Color.Transparent else baseColor.copy(alpha = effectiveAlpha)
 
     val effectiveTilePhase = if (tile.liveTileEnabled) tilePhase else 0
     val motion = rememberLiveTileMotionState(
@@ -218,6 +223,7 @@ fun MetroTileView(
     val isHighlightedBorder = isDropFolderTarget || (isEditMode && isSelectedInEdit)
     val borderColor = when {
         isHighlightedBorder -> Color.White
+        isWidgetTransparent -> Color.Transparent
         motion.pulseGlowAlpha > 0.05f -> Color.White.copy(alpha = 0.16f + 0.44f * motion.pulseGlowAlpha)
         isTilesOnlyMode -> Color.White.copy(alpha = 0.22f)
         settings.transparentTiles -> Color.White.copy(alpha = 0.16f)
@@ -246,8 +252,8 @@ fun MetroTileView(
                 .graphicsLayer {
                     alpha = editAlpha
                 }
-                .pointerInput(isEditMode, settings.performanceMode) {
-                    if (isEditMode || settings.performanceMode) return@pointerInput
+                .pointerInput(isEditMode, settings.performanceMode, isWidget) {
+                    if (isEditMode || settings.performanceMode || isWidget) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val w = size.width.coerceAtLeast(1)
@@ -277,7 +283,9 @@ fun MetroTileView(
                     }
                 )
                 .clipToBounds()
-                .clickable(onClick = onTap)
+                .then(
+                    if (isWidget && !isEditMode) Modifier else Modifier.clickable(onClick = onTap)
+                )
         ) {
             if (isAcrylicOverlayTile) {
                 MetroGlassPaneOverlay(
@@ -307,7 +315,11 @@ fun MetroTileView(
 
                 tile.tileType == TileType.WIDGET && tile.widgetId >= 0 -> WidgetTileContent(
                     tile = tile,
-                    widgetHost = widgetHost
+                    widgetHost = widgetHost,
+                    isEditMode = isEditMode,
+                    isTransparent = isWidgetTransparent,
+                    onEditTap = onTap,
+                    onMissingTap = onTap
                 )
 
                 !tile.liveTileEnabled -> StandardTileFrontFace(
@@ -847,18 +859,100 @@ private val STANDARD_TILE_ICON_SIZE_DP = 62.dp
 private val LARGE_TILE_ICON_SIZE_DP = 84.dp
 
 @Composable
-private fun WidgetTileContent(tile: TileItem, widgetHost: MetroWidgetHost) {
-    val view = remember(tile.widgetId) { widgetHost.createHostView(tile.widgetId) }
-    if (view != null) {
-        AndroidView(
-            factory = { view },
-            modifier = Modifier.fillMaxSize()
-        )
-    } else {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Widgets, contentDescription = tile.label, tint = Color.White)
-                Text(tile.label, color = Color.White, fontSize = 12.sp)
+private fun WidgetTileContent(
+    tile: TileItem,
+    widgetHost: MetroWidgetHost,
+    isEditMode: Boolean,
+    isTransparent: Boolean,
+    onEditTap: () -> Unit,
+    onMissingTap: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = remember(tile.widgetId, context) {
+        widgetHost.createHostView(context, tile.widgetId)
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompact = maxWidth < 100.dp || maxHeight < 100.dp
+        val contentPadding = when {
+            isTransparent -> 0.dp
+            isCompact -> 4.dp
+            else -> 6.dp
+        }
+        val widthDp = (maxWidth - contentPadding * 2).value.toInt().coerceAtLeast(40)
+        val heightDp = (maxHeight - contentPadding * 2).value.toInt().coerceAtLeast(40)
+
+        if (hostView != null) {
+            LaunchedEffect(hostView, widthDp, heightDp) {
+                widgetHost.updateHostViewSize(hostView, widthDp, heightDp)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding)
+                    .clipToBounds()
+            ) {
+                AndroidView(
+                    factory = { hostView },
+                    update = { view ->
+                        widgetHost.updateHostViewSize(view, widthDp, heightDp)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                )
+            }
+            // Block internal widget clicks while arranging tiles in Edit Mode
+            if (isEditMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.08f))
+                        .clickable(onClick = onEditTap)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isTransparent) {
+                            Modifier
+                                .background(Color(0xFF222222).copy(alpha = 0.82f), RectangleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RectangleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(onClick = onMissingTap)
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Widgets,
+                        contentDescription = tile.label,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Text(
+                        text = tile.label.ifBlank { stringResource(com.example.R.string.widget_unavailable_label) },
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(com.example.R.string.widget_unavailable_hint),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
+                }
             }
         }
     }
@@ -885,20 +979,27 @@ fun SelectedTileEditOverlay(
     onUngroupFolder: (() -> Unit)? = null
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val nextSize = if (tile.isFolder) tile.size.nextForFolder() else tile.size.nextForTile(unitColumns)
+    val nextSize = when {
+        tile.isFolder -> tile.size.nextForFolder()
+        tile.tileType == TileType.WIDGET -> tile.size.nextForWidget()
+        else -> tile.size.nextForTile(unitColumns)
+    }
 
     // Iconic Windows 10 Mobile directional arrow angle matching the next size transition
     // (relative to AutoMirrored.ArrowForward which points toward End):
     // SMALL -> MEDIUM (expand down-end): +45°
-    // MEDIUM (app) -> WIDE (expand end): 0°
+    // MEDIUM (app/widget) -> WIDE (expand end): 0°
     // MEDIUM (folder) -> SMALL (shrink up-start): -135°
-    // WIDE -> LARGE (expand down): +90°
-    // LARGE -> SMALL (shrink up-start): -135°
+    // WIDE -> LARGE / FULL_WIDE (expand down/end): +90° / 0°
+    // FULL_WIDE -> LARGE: +90°
+    // LARGE / FULL_LARGE -> shrink: -135°
     val baseArrowDegrees = when {
         tile.size == TileSize.SMALL -> 45f
         tile.size == TileSize.MEDIUM && !tile.isFolder -> 0f
         tile.size == TileSize.MEDIUM && tile.isFolder -> -135f
-        tile.size == TileSize.WIDE -> 90f
+        tile.size == TileSize.WIDE -> if (tile.tileType == TileType.WIDGET) 0f else 90f
+        tile.size == TileSize.FULL_WIDE -> 90f
+        tile.size == TileSize.LARGE -> if (tile.tileType == TileType.WIDGET) 0f else -135f
         else -> -135f
     }
     // AutoMirrored.ArrowForward already points left (180°) in RTL, so negate rotation to mirror direction

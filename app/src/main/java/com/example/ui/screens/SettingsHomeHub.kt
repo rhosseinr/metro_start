@@ -686,7 +686,7 @@ private fun subcategoryStatusInfo(
     SettingsSubcategory.APPS_LIST_OPTIONS -> SubcategoryStatusInfo(
         if (hiddenAppsCount > 0) "$hiddenAppsCount hidden" else "No hidden apps"
     )
-    SettingsSubcategory.PIN_SHORTCUTS -> SubcategoryStatusInfo("Pin URL tile")
+    SettingsSubcategory.PIN_SHORTCUTS -> SubcategoryStatusInfo("Widgets & URL tiles")
     SettingsSubcategory.DEFAULT_HOME -> SubcategoryStatusInfo(
         if (permissionsSnapshot.isDefaultHome) "Default home app" else "Not set as default",
         grantedState = permissionsSnapshot.isDefaultHome

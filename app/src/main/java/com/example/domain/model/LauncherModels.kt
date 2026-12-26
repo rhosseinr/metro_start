@@ -15,12 +15,20 @@ enum class TileSize(val colSpan: Int, val rowSpan: Int, val displayName: String)
     SMALL(colSpan = 1, rowSpan = 1, displayName = "Small"),
     MEDIUM(colSpan = 2, rowSpan = 2, displayName = "Medium"),
     WIDE(colSpan = 4, rowSpan = 2, displayName = "Wide"),
-    LARGE(colSpan = 4, rowSpan = 4, displayName = "Large");
+    LARGE(colSpan = 4, rowSpan = 4, displayName = "Large"),
+    FULL_WIDE(colSpan = 6, rowSpan = 2, displayName = "Full"),
+    FULL_LARGE(colSpan = 6, rowSpan = 4, displayName = "Tall");
 
     fun nextForTile(unitColumns: Int): TileSize {
         val allowed = allowedForTile(unitColumns)
         val idx = allowed.indexOf(this)
         return allowed[(idx + 1) % allowed.size]
+    }
+
+    fun nextForWidget(): TileSize {
+        val allowed = allowedForWidget()
+        val idx = allowed.indexOf(this)
+        return if (idx == -1) WIDE else allowed[(idx + 1) % allowed.size]
     }
 
     fun nextForFolder(): TileSize = if (this == SMALL) MEDIUM else SMALL
@@ -30,6 +38,9 @@ enum class TileSize(val colSpan: Int, val rowSpan: Int, val displayName: String)
             unitColumns >= 4 -> listOf(SMALL, MEDIUM, WIDE, LARGE)
             else -> listOf(SMALL, MEDIUM)
         }
+
+        fun allowedForWidget(): List<TileSize> =
+            listOf(MEDIUM, WIDE, FULL_WIDE, LARGE, FULL_LARGE)
 
         fun allowedForFolder(): List<TileSize> = listOf(SMALL, MEDIUM)
     }
@@ -348,8 +359,8 @@ data class LauncherSettings(
     fun iconScaleFor(size: TileSize): Float = when (size) {
         TileSize.SMALL -> smallTileIconScale
         TileSize.MEDIUM -> mediumTileIconScale
-        TileSize.WIDE -> wideTileIconScale
-        TileSize.LARGE -> largeTileIconScale
+        TileSize.WIDE, TileSize.FULL_WIDE -> wideTileIconScale
+        TileSize.LARGE, TileSize.FULL_LARGE -> largeTileIconScale
     }.coerceIn(0.6f, 1.4f)
 }
 

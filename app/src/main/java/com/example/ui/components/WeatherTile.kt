@@ -246,7 +246,7 @@ fun WeatherTileFrontFace(
                 isCompact = isCompact
             )
 
-            TileSize.WIDE -> WeatherWideFace(
+            TileSize.WIDE, TileSize.FULL_WIDE -> WeatherWideFace(
                 tempText = tempText,
                 conditionText = conditionText,
                 cityName = cityName,
@@ -258,7 +258,7 @@ fun WeatherTileFrontFace(
                 isCompact = isWideCompact
             )
 
-            TileSize.LARGE -> WeatherLargeFace(
+            TileSize.LARGE, TileSize.FULL_LARGE -> WeatherLargeFace(
                 tempText = tempText,
                 conditionText = conditionText,
                 cityName = cityName,
@@ -954,7 +954,7 @@ fun WeatherForecastBackFace(
                         }
                     }
 
-                    TileSize.WIDE -> {
+                    TileSize.WIDE, TileSize.FULL_WIDE -> {
                         val days = snapshot.daily.take(4)
                         val globalMin = days.minOfOrNull { it.lowC } ?: snapshot.lowC
                         val globalMax = (days.maxOfOrNull { it.highC } ?: snapshot.highC).coerceAtLeast(globalMin + 1)
@@ -974,7 +974,7 @@ fun WeatherForecastBackFace(
                         }
                     }
 
-                    TileSize.LARGE -> {
+                    TileSize.LARGE, TileSize.FULL_LARGE -> {
                         val today = snapshot.daily.firstOrNull()
                         val sunrise = today?.sunriseIso?.substringAfter("T", "")?.take(5).orEmpty()
                         val sunset = today?.sunsetIso?.substringAfter("T", "")?.take(5).orEmpty()

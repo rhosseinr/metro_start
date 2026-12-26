@@ -128,7 +128,9 @@ fun SettingsScreen(
     onSelectIconPack: (String?) -> Unit = {},
     hiddenApps: List<AppEntry> = emptyList(),
     onUnhideApp: (AppEntry) -> Unit = {},
-    onUnhideAllApps: () -> Unit = {}
+    onUnhideAllApps: () -> Unit = {},
+    onOpenWidgetPicker: () -> Unit = {},
+    onUnpinTile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -541,7 +543,9 @@ fun SettingsScreen(
                                 onUnhideAllApps = onUnhideAllApps,
                                 permissionsSnapshot = permissionsSnapshot,
                                 onRefreshPermissions = refreshPermissions,
-                                onRequestRuntimePermission = requestRuntimePermission
+                                onRequestRuntimePermission = requestRuntimePermission,
+                                onOpenWidgetPicker = onOpenWidgetPicker,
+                                onUnpinTile = onUnpinTile
                             )
                             Spacer(Modifier.height(28.dp))
                         }

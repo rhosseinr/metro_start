@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -184,7 +185,9 @@ fun StartScreen(
     contacts: List<ContactPreviewItem> = emptyList(),
     onToggleTileLive: (String, Boolean) -> Unit = { _, _ -> },
     onUngroupFolder: (String) -> Unit = {},
-    weatherSnapshot: WeatherSnapshot? = null
+    weatherSnapshot: WeatherSnapshot? = null,
+    onLongPressEmptySpace: () -> Unit = {},
+    onOpenAddWidget: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -306,6 +309,12 @@ fun StartScreen(
                     onDoubleTap = {
                         if (!isEditMode && expandedFolderId == null) {
                             onDoubleTapEmptySpace()
+                        }
+                    },
+                    onLongPress = {
+                        if (!isEditMode && expandedFolderId == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPressEmptySpace()
                         }
                     }
                 )
@@ -669,16 +678,21 @@ fun StartScreen(
                             )
                             val animatedOffset = animatedOffsetState.value
 
+                            val isTransparentWidget = tile.tileType == TileType.WIDGET && tile.customColorHex == 0x00000000L
                             SideEffect {
-                                tileCutouts[tile.id] = TileCutoutEntry(
-                                    id = tile.id,
-                                    animatedWidthPx = animatedWidthPxState,
-                                    animatedHeightPx = animatedHeightPxState,
-                                    animatedScale = animatedCutoutScaleState,
-                                    baseOffsetX = baseOffsetX,
-                                    baseOffsetY = baseOffsetY,
-                                    animatedOffset = animatedOffsetState
-                                )
+                                if (!isTransparentWidget) {
+                                    tileCutouts[tile.id] = TileCutoutEntry(
+                                        id = tile.id,
+                                        animatedWidthPx = animatedWidthPxState,
+                                        animatedHeightPx = animatedHeightPxState,
+                                        animatedScale = animatedCutoutScaleState,
+                                        baseOffsetX = baseOffsetX,
+                                        baseOffsetY = baseOffsetY,
+                                        animatedOffset = animatedOffsetState
+                                    )
+                                } else {
+                                    tileCutouts.remove(tile.id)
+                                }
                             }
                             DisposableEffect(tile.id) {
                                 onDispose {
@@ -698,10 +712,10 @@ fun StartScreen(
                             val payload = resolvePayloadForTile(tile, livePayloads)
 
                             val cycleTileSize: () -> Unit = {
-                                val nextSize = if (tile.isFolder) {
-                                    tile.size.nextForFolder()
-                                } else {
-                                    tile.size.nextForTile(unitColumns)
+                                val nextSize = when {
+                                    tile.isFolder -> tile.size.nextForFolder()
+                                    tile.tileType == TileType.WIDGET -> tile.size.nextForWidget()
+                                    else -> tile.size.nextForTile(unitColumns)
                                 }
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onResizeTile(tile.id, nextSize)
@@ -791,9 +805,11 @@ fun StartScreen(
                                                 val centerY = startOriginY + effDeltaY + draggedH / 2f
 
                                                 // Folder merge only triggers when held squarely inside another tile's inner core
-                                                val candidate = if (!currentTile.isFolder) {
+                                                val candidate = if (!currentTile.isFolder && currentTile.tileType != TileType.WIDGET) {
                                                     latestTiles.firstOrNull { other ->
-                                                        if (other.id == currentTile.id) return@firstOrNull false
+                                                        if (other.id == currentTile.id || other.tileType == TileType.WIDGET) {
+                                                            return@firstOrNull false
+                                                        }
                                                         val ow = other.size.colSpan * s
                                                         val oh = other.size.rowSpan * s
                                                         val ox = other.col * s + ow / 2f
@@ -975,7 +991,7 @@ fun StartScreen(
                     Text(
                         text = stringResource(R.string.edit_mode_bar_hint),
                         color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -984,8 +1000,32 @@ fun StartScreen(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClick = onExitEditMode)
+                            .background(Color.White.copy(alpha = 0.14f), RectangleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.45f), RectangleShape)
+                            .clickable(role = Role.Button, onClick = onOpenAddWidget)
+                            .padding(horizontal = 10.dp)
+                            .testTag("edit_mode_add_widget_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Widgets,
+                            contentDescription = stringResource(R.string.add_widget),
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.widget_picker_title),
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .background(accentColor, RectangleShape)
+                            .clickable(role = Role.Button, onClick = onExitEditMode)
                             .padding(horizontal = 14.dp)
                             .testTag("edit_mode_done_button"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1006,12 +1046,13 @@ fun StartScreen(
                     }
                 }
             } else {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
                         .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.CenterEnd
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
                 ) {
                     Row(
                         modifier = Modifier

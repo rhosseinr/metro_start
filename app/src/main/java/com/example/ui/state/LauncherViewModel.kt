@@ -55,7 +55,8 @@ enum class ActiveOverlay {
     ACTION_CENTER,
     SETTINGS,
     ONBOARDING,
-    JUMP_LIST
+    JUMP_LIST,
+    WIDGET_PICKER
 }
 
 @Immutable
@@ -390,6 +391,31 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    fun openPinShortcutsSettings() {
+        localState.update {
+            it.copy(
+                activeOverlay = ActiveOverlay.SETTINGS,
+                initialSettingsSubcategory = SettingsSubcategory.PIN_SHORTCUTS,
+                quickActionRefreshTick = it.quickActionRefreshTick + 1
+            )
+        }
+    }
+
+    fun openWidgetPicker() {
+        localState.update {
+            it.copy(
+                isEditMode = false,
+                selectedTileId = null,
+                expandedFolderId = null,
+                activeOverlay = ActiveOverlay.WIDGET_PICKER
+            )
+        }
+    }
+
+    fun showWidgetFeedback(message: String) {
+        showBanner(message)
+    }
+
     fun onLocationPermissionUpdated(granted: Boolean) {
         localState.update {
             it.copy(
@@ -611,6 +637,12 @@ class LauncherViewModel @Inject constructor(
         }
 
         when (tile.tileType) {
+            TileType.WIDGET -> {
+                // Interactive widgets handle their own internal clicks; only missing widgets open customize.
+                if (widgetHost.getProviderInfo(tile.widgetId) == null) {
+                    openTileCustomization(tile.id)
+                }
+            }
             TileType.WEBSITE -> {
                 tile.uri?.let { installedAppsRepository.openWebsite(it) }
             }
@@ -698,10 +730,13 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
-    fun pinWidgetToStart(widgetId: Int, label: String) {
+    fun pinWidgetToStart(widgetId: Int, label: String, size: TileSize = TileSize.FULL_WIDE) {
         viewModelScope.launch {
-            startLayoutRepository.pinWidget(widgetId, label)
-            showBanner("Pinned widget to Start")
+            startLayoutRepository.pinWidget(widgetId, label, size = size)
+            if (localState.value.activeOverlay == ActiveOverlay.WIDGET_PICKER) {
+                closeOverlay()
+            }
+            showBanner(application.getString(R.string.widget_added_banner, label.ifBlank { "Widget" }))
         }
     }
 
@@ -951,6 +986,11 @@ class LauncherViewModel @Inject constructor(
 
     fun resetStartLayout() {
         viewModelScope.launch {
+            uiState.value.tiles.forEach { tile ->
+                if (tile.tileType == TileType.WIDGET && tile.widgetId >= 0) {
+                    widgetHost.deleteWidgetId(tile.widgetId)
+                }
+            }
             startLayoutRepository.resetToDefaultLayout(uiState.value.installedApps)
             collapseFolder()
             exitEditMode()
